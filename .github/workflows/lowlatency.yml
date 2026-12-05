@@ -9,6 +9,7 @@ on:
       - "docs/**"
       - "**.md"
       - "tools/tearline-test/**"
+      - "tools/deadline-test/**"
       - ".github/workflows/tearline.yml"
   workflow_dispatch:
 
