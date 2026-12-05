@@ -1964,7 +1964,7 @@ channel_mode = "stereo"     # "stereo" (default) or "mono"
 stereo_separation = 100     # 0-100; 100 = hardware panning, 0 = mono
 audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off"
 # stem_granularity = "master,source"  # default --audio-stems-mode; see below
-# live_lead_ms = 150        # sound kept ahead of the output device, 50-1000; see below
+# live_lead_ms = 60         # sound kept ahead of the output device, 30-1000; see below
 ```
 
 The drive sounds are generated from scratch: motor hum with spin-up/down
@@ -2058,7 +2058,8 @@ It has no effect without `--audio-stems DIR` on the command line.
 ### Live output lead
 
 `live_lead_ms` is how much sound the live output keeps queued ahead of the
-host's audio device, 50 to 1000 milliseconds (default 150). The real-time
+host's audio device, 30 to 1000 milliseconds (default 60 in this
+low-latency build, 150 upstream). The real-time
 pacer runs the machine that far ahead of the wall clock, playback starts
 once that much is queued, and the sound stops when the queue runs dry
 until it holds that much again, so the lead is how long the machine may

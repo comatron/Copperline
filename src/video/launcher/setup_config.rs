@@ -35,6 +35,7 @@ pub(super) fn carry_unowned_keys(src: &RawConfig, dst: &mut RawConfig) {
     dst.input.port3 = src.input.port3.clone();
     dst.input.port4 = src.input.port4.clone();
     dst.input.autofire_hz = src.input.autofire_hz;
+    dst.audio.live_lead_ms = src.audio.live_lead_ms;
     dst.serial.phonebook = src.serial.phonebook.clone();
     dst.serial.session = src.serial.session.clone();
     dst.ide.timing = src.ide.timing.clone();

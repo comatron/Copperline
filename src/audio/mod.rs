@@ -51,9 +51,10 @@ const CPAL_BUFFER_FRAMES: usize = 131072;
 // target (the core sprinting after a stall) is trimmed back to the target.
 // The lead is therefore how long the machine may run slower than real time
 // before the sound stops.
-/// `[audio] live_lead_ms` when unset: about 150 ms.
-pub const DEFAULT_LIVE_LEAD_MS: u32 = 150;
-pub const MIN_LIVE_LEAD_MS: u32 = 50;
+/// `[audio] live_lead_ms` when unset: about 60 ms in this low-latency build
+/// (upstream uses 150).
+pub const DEFAULT_LIVE_LEAD_MS: u32 = 60;
+pub const MIN_LIVE_LEAD_MS: u32 = 30;
 pub const MAX_LIVE_LEAD_MS: u32 = 1000;
 /// The lead the next [`CpalSink`] is built with ([`set_live_lead_ms`]).
 static LIVE_LEAD_MS: std::sync::atomic::AtomicU32 =

@@ -5871,7 +5871,7 @@ fn audio_stem_granularity_defaults_to_none_and_parses() -> Result<()> {
 
 #[test]
 fn audio_live_lead_defaults_to_150_ms_and_validates() -> Result<()> {
-    assert_eq!(parse_config("")?.audio.live_lead_ms, 150);
+    assert_eq!(parse_config("")?.audio.live_lead_ms, 60);
     assert_eq!(
         parse_config("[audio]\nlive_lead_ms = 400\n")?
             .audio
