@@ -1214,6 +1214,11 @@ impl Paula {
         self.audio.set_live_output_discard(on);
     }
 
+    /// Gate the live master sink and the stem writers independently.
+    pub fn set_audio_discard(&mut self, master: bool, stems: bool) {
+        self.audio.set_output_discard(master, stems);
+    }
+
     pub fn reset_live_audio_after_timeline_jump(&mut self) {
         self.audio.reset_live_output_after_timeline_jump();
     }

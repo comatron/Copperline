@@ -51,10 +51,26 @@ const CPAL_BUFFER_FRAMES: usize = 131072;
 // target (the core sprinting after a stall) is trimmed back to the target.
 // The lead is therefore how long the machine may run slower than real time
 // before the sound stops.
-/// `[audio] live_lead_ms` when unset: about 60 ms in this low-latency build
+/// `[audio] live_lead_ms` when unset: about 40 ms in this low-latency build
 /// (upstream uses 150).
-pub const DEFAULT_LIVE_LEAD_MS: u32 = 60;
-pub const MIN_LIVE_LEAD_MS: u32 = 30;
+pub const DEFAULT_LIVE_LEAD_MS: u32 = 40;
+pub const MIN_LIVE_LEAD_MS: u32 = 20;
+/// Device buffer requested from CoreAudio, in output frames (under 3 ms at
+/// 48 kHz); the system default is several times that.
+#[cfg(feature = "frontend")]
+const LOW_LATENCY_DEVICE_FRAMES: u32 = 128;
+
+/// The device buffer to ask for. A fixed small one only on macOS, and only
+/// within the range the device reports; elsewhere the host's default.
+#[cfg(feature = "frontend")]
+fn low_latency_buffer_size(macos: bool, supported: cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match supported {
+        cpal::SupportedBufferSize::Range { min, max } if macos && min <= max => {
+            cpal::BufferSize::Fixed(LOW_LATENCY_DEVICE_FRAMES.clamp(min, max))
+        }
+        _ => cpal::BufferSize::Default,
+    }
+}
 pub const MAX_LIVE_LEAD_MS: u32 = 1000;
 /// The lead the next [`CpalSink`] is built with ([`set_live_lead_ms`]).
 static LIVE_LEAD_MS: std::sync::atomic::AtomicU32 =
@@ -122,6 +138,11 @@ pub trait AudioSink {
     /// sink; loading a state over that machine detects it here so the restored
     /// machine can be given a real host output instead of staying silent.
     fn is_null_sink(&self) -> bool {
+        false
+    }
+    /// True for a sink that plays to a host audio device as the machine
+    /// runs, as opposed to one that records or discards.
+    fn is_live_device(&self) -> bool {
         false
     }
     /// True once the live output device has gone away (e.g. unplugged) and the
@@ -456,6 +477,17 @@ impl CpalSink {
     /// [`crate::priority`]); the flag is resolved by the caller from config and
     /// the `COPPERLINE_REALTIME_PRIORITY` env var.
     pub fn new(realtime_priority: bool, output_device: Option<&str>) -> Result<Self> {
+        Self::open(realtime_priority, output_device, true).or_else(|e| {
+            log::warn!("audio: small device buffer refused ({e:#}); using the default");
+            Self::open(realtime_priority, output_device, false)
+        })
+    }
+
+    fn open(
+        realtime_priority: bool,
+        output_device: Option<&str>,
+        small_buffer: bool,
+    ) -> Result<Self> {
         quiet_alsa_probe_logging();
         let host = cpal::default_host();
         let device = select_output_device(&host, output_device)?;
@@ -472,8 +504,12 @@ impl CpalSink {
         let config = cpal::StreamConfig {
             channels,
             sample_rate: supported.sample_rate(),
-            buffer_size: cpal::BufferSize::Default,
+            buffer_size: low_latency_buffer_size(
+                small_buffer && cfg!(target_os = "macos"),
+                *supported.buffer_size(),
+            ),
         };
+        let buffer_size = config.buffer_size;
 
         // ~3 s capacity at 44.1 kHz. Playback starts after a short
         // prebuffer so live output comes up promptly; stale-frame
@@ -592,7 +628,7 @@ impl CpalSink {
         fx::set_live(true);
 
         log::info!(
-            "audio: cpal sink ready, device={:?}, channels={}, output_rate={}, mix_rate={}, lead={lead_ms} ms",
+            "audio: cpal sink ready, device={:?}, channels={}, output_rate={}, mix_rate={}, lead={lead_ms} ms, buffer={buffer_size:?}",
             device_name(&device).unwrap_or_else(|| "<unknown>".into()),
             channels,
             output_sample_rate,
@@ -736,6 +772,10 @@ fn pop_live_audio_frame(
 
 #[cfg(feature = "frontend")]
 impl AudioSink for CpalSink {
+    fn is_live_device(&self) -> bool {
+        true
+    }
+
     fn push(&mut self, left: f32, right: f32) {
         self.generated_frames = self.generated_frames.saturating_add(1);
         if !self.playback_started.load(Ordering::Relaxed)
@@ -984,6 +1024,20 @@ mod tests {
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    #[test]
+    fn a_small_device_buffer_is_asked_for_on_macos_only_and_within_range() {
+        use cpal::{BufferSize, SupportedBufferSize};
+        let range = |min, max| SupportedBufferSize::Range { min, max };
+        let pick = super::low_latency_buffer_size;
+        assert_eq!(pick(true, range(14, 4096)), BufferSize::Fixed(128));
+        assert_eq!(pick(true, range(256, 4096)), BufferSize::Fixed(256));
+        assert_eq!(
+            pick(true, SupportedBufferSize::Unknown),
+            BufferSize::Default
+        );
+        assert_eq!(pick(false, range(14, 4096)), BufferSize::Default);
+    }
 
     #[test]
     fn alsa_plugin_variants_filtered_but_real_devices_kept() {

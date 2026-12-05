@@ -7389,9 +7389,9 @@ impl ApplicationHandler for App {
             // Run-ahead retires one extra speculative frame per configured
             // level on top of the presented frame: input sampled this pass
             // lands up to that many frames earlier relative to what is on
-            // screen. The committed anchor supplies audio and host output;
-            // later frames are silent speculation, with only the last image
-            // presented before the anchor snapshot restores machine state.
+            // screen. The committed anchor supplies host output; later frames
+            // are speculation, with only the last one shown and heard before
+            // the anchor snapshot restores machine state.
             if self.netplay.is_some() {
                 if let Err(error) = self.step_netplay() {
                     error!("netplay stopped: {error:#}");
@@ -7418,6 +7418,10 @@ impl ApplicationHandler for App {
                 loop {
                     let speculative = runahead > 0 && frames_done > 0;
                     self.emu.set_runahead_speculative(speculative);
+                    if runahead > 0 {
+                        self.emu
+                            .route_runahead_audio(frames_done + 1 == total_frames);
+                    }
                     #[cfg(feature = "control")]
                     let step = self.control_step_frame();
                     #[cfg(not(feature = "control"))]

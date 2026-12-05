@@ -1889,6 +1889,19 @@ impl Emulator {
         }
     }
 
+    /// Choose which frame of a run-ahead burst is heard; call after
+    /// [`Self::set_runahead_speculative`] for each frame. A live audio
+    /// device plays `presented`, the frame that goes on screen, so run-ahead
+    /// adds no delay between picture and sound. Stem writers, and a master
+    /// sink that records instead of playing, stay on committed frames.
+    pub fn route_runahead_audio(&mut self, presented: bool) {
+        let speculative = self.runahead_speculative;
+        let paula = &mut self.bus_mut().paula;
+        if paula.audio.master_is_live_device() {
+            paula.set_audio_discard(!presented, speculative);
+        }
+    }
+
     /// Serialize the machine at a run-ahead anchor boundary. Same-process
     /// bincode like the reverse-debug ring (no framing), taken at a frame
     /// boundary where `M68kMachine::write_state` is consistent.
@@ -7386,6 +7399,39 @@ mod tests {
         emu.set_runahead_speculative(false);
         emu.step_frame().unwrap();
         assert!(probe.pushed.get() > 0, "committed output flows again");
+    }
+
+    #[test]
+    fn a_live_device_hears_the_presented_run_ahead_frame() {
+        struct Live(std::rc::Rc<RunaheadProbe>, bool);
+        impl crate::audio::AudioSink for Live {
+            fn push(&mut self, _: f32, _: f32) {
+                self.0.pushed.set(self.0.pushed.get() + 1);
+            }
+            fn flush(&mut self) {}
+            fn is_live_device(&self) -> bool {
+                self.1
+            }
+        }
+        // (sink plays to a device, which of the two frames reaches it)
+        for (live, heard) in [(true, [false, true]), (false, [true, false])] {
+            let probe = std::rc::Rc::new(RunaheadProbe::default());
+            let mut emu = emulator_with_audio(Box::new(Live(probe.clone(), live)));
+            emu.set_frame_aligned(true);
+            emu.step_frame().unwrap();
+            for (index, expected) in heard.into_iter().enumerate() {
+                let before = probe.pushed.get();
+                emu.set_runahead_speculative(index > 0);
+                emu.route_runahead_audio(index == 1);
+                emu.step_frame().unwrap();
+                assert_eq!(probe.pushed.get() > before, expected, "live={live} {index}");
+            }
+            // Outside a burst everything is heard again.
+            emu.set_runahead_speculative(false);
+            let before = probe.pushed.get();
+            emu.step_frame().unwrap();
+            assert!(probe.pushed.get() > before);
+        }
     }
 
     #[test]

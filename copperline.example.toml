@@ -994,7 +994,7 @@ floppy_sounds_volume = 100
 # than real time before the sound stops and restarts. A machine near the
 # host's limit (a Video Toaster with the Flyer playing a project) is
 # smoother with 400; the sound then trails the picture by that much.
-# live_lead_ms = 60
+# live_lead_ms = 40
 
 
 # Host input preferences.

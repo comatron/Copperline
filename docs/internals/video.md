@@ -770,9 +770,13 @@ emulated frame.
 
 Run-ahead (`[emulation] run_ahead_frames`) sits above this pipeline. A burst
 first retires one committed anchor frame, snapshots the machine, and then
-retires `n` speculative frames with per-frame pacing suppressed. Every
-speculative frame is silent: `AudioMux` drops all master/source/channel fanout,
-and Paula withholds completed serial words from both its sink and observer.
+retires `n` speculative frames with per-frame pacing suppressed. A live audio
+device hears only the final frame, the one that is shown
+(`route_runahead_audio`); consecutive bursts end on consecutive frames, so the
+stream is continuous, and only a change of input can alter it from one
+prediction to the next. Stem writers and a recording master sink take the
+committed anchor instead: for them every speculative frame is silent. Paula
+withholds completed serial words from both its sink and observer.
 The final future frame is synchronously rendered while its bus is still live;
 only then is the anchor restored. Rendering after restore would present the
 past, and merely submitting a worker job before restore would race the

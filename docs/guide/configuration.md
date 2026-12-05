@@ -726,9 +726,11 @@ carried no information.)
 - `run_ahead_frames` reduces input latency in compatible windowed sessions.
   Each refresh commits one ordinary frame, snapshots the machine, executes
   the requested number of future frames, presents the last future image, and
-  restores the snapshot. Audio, serial output, and control events come only
-  from the committed frame; speculative output is discarded. The committed
-  machine timeline is therefore unchanged. This costs one whole-machine
+  restores the snapshot. A live audio device plays the presented frame, so
+  run-ahead does not push the sound behind the picture (a sound that a new
+  input changes can click once as the prediction is corrected). Serial
+  output, control events and stem files come only from the committed frame.
+  The committed machine timeline is therefore unchanged. This costs one whole-machine
   snapshot per refresh and roughly `(run_ahead_frames + 1)`x realtime host
   performance, so start at 1 and raise it only while the performance overlay
   shows comfortable headroom. Large values also skip visible intermediate
@@ -745,7 +747,7 @@ carried no information.)
   CDs, hard-drive, PCMCIA, physical host-disk, and host-directory storage,
   host networking or plugin boards, MHI decoding, and a live or persistent
   RTC/NVRAM. Offline WAV and stem capture are supported:
-  speculative audio is discarded at the mixer before any sink receives it.
+  they receive the committed frames only.
   The **Run Ahead** item under Emulation Settings adjusts the level live and
   reports the current blocking reason.
   `--run-ahead FRAMES` overrides the config for one run.
@@ -1964,7 +1966,7 @@ channel_mode = "stereo"     # "stereo" (default) or "mono"
 stereo_separation = 100     # 0-100; 100 = hardware panning, 0 = mono
 audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off"
 # stem_granularity = "master,source"  # default --audio-stems-mode; see below
-# live_lead_ms = 60         # sound kept ahead of the output device, 30-1000; see below
+# live_lead_ms = 40         # sound kept ahead of the output device, 20-1000; see below
 ```
 
 The drive sounds are generated from scratch: motor hum with spin-up/down
@@ -2058,7 +2060,7 @@ It has no effect without `--audio-stems DIR` on the command line.
 ### Live output lead
 
 `live_lead_ms` is how much sound the live output keeps queued ahead of the
-host's audio device, 30 to 1000 milliseconds (default 60 in this
+host's audio device, 20 to 1000 milliseconds (default 40 in this
 low-latency build, 150 upstream). The real-time
 pacer runs the machine that far ahead of the wall clock, playback starts
 once that much is queued, and the sound stops when the queue runs dry
@@ -2067,7 +2069,9 @@ run slower than real time before the sound breaks up. A backlog past twice
 the lead (the machine catching up after a stall) is trimmed back to it,
 and the pacer's own catch-up limit grows with the lead. The picture is
 shown as the machine makes it, so it runs ahead of the sound by the lead,
-which is why the default is short: for a machine that runs near the
+which is why the default is short. If the sound crackles, raise it to `60`
+or `80`. On macOS the emulator also asks the audio device for a buffer of
+128 frames. For a machine that runs near the
 host's limit (a Video Toaster with its Flyer playing a project, a
 transition under way) `400` keeps the sound continuous through a second
 or two of lost ground, at the cost of the sound trailing the picture by
