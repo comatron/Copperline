@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - "docs/**"
       - "**.md"
+      - "tools/tearline-test/**"
+      - ".github/workflows/tearline.yml"
   workflow_dispatch:
 
 concurrency:

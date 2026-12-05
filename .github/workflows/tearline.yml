@@ -1,0 +1,17 @@
+name: Tearing test compiles
+
+on:
+  push:
+    branches: [low-latency]
+    paths: [tools/tearline-test/**, .github/workflows/tearline.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: xcrun swiftc -swift-version 5 -O -o /tmp/risstest tools/tearline-test/main.swift
