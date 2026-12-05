@@ -136,7 +136,10 @@ final class Renderer {
                 let period = ticks(settings.periodSeconds)
                 var base = settings.vsyncTicks
                 let now = mach_absolute_time()
+                // The link's stamp is the refresh it is preparing, which can
+                // be more than one ahead: take the very next one.
                 if base <= now { base += ((now - base) / period + 1) * period }
+                if base > now + period { base -= ((base - now - 1) / period) * period }
                 wait(until: base)
                 present(barAt: 0.25, settings: settings)
                 let target = base + ticks(settings.periodSeconds * settings.phase)
