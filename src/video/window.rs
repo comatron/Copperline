@@ -2669,6 +2669,10 @@ enum PresentBack {
     },
 }
 
+/// Longest single nap while waiting for the next frame-aligned step, and so
+/// the longest a pending redraw or host event waits on the pacer.
+const FRAME_WAIT_NAP: std::time::Duration = std::time::Duration::from_millis(1);
+
 /// Frames the worker may hold at once: the one it is presenting and the
 /// next, composed while it waits on vsync. A third redraw waits.
 const PRESENT_FRAMES_IN_FLIGHT: usize = 2;
@@ -7301,6 +7305,19 @@ impl ApplicationHandler for App {
         if osd_active && !running {
             self.request_redraw();
         }
+        // Frame-aligned pacing: the previous pass returned right after
+        // emulating a frame so it could be presented at once. Its wait is
+        // served here, ahead of input sampling, in short naps that keep the
+        // event loop delivering redraws and host input meanwhile.
+        if running && self.netplay.is_none() && !calibrating {
+            if let Some(wait) = self.emu.pacing_wait() {
+                if wait > FRAME_WAIT_NAP {
+                    std::thread::sleep(FRAME_WAIT_NAP);
+                    return;
+                }
+                self.emu.pace_pending();
+            }
+        }
         if calibrating {
             // Feed raw pad input to the calibration session instead of the
             // emulated port-2 joystick, releasing anything already held.
@@ -7345,6 +7362,10 @@ impl ApplicationHandler for App {
         // frame must be rendered, so warp's output frame-skip burst must not
         // apply there.
         let headless_capture = self.headless_capture_active();
+        // Headless captures keep the reproducible CPU-budget quantum, and
+        // netplay steps its own frames.
+        self.emu
+            .set_frame_aligned(!headless_capture && self.netplay.is_none());
         // A completed run-ahead burst renders its future frame before the
         // anchor is restored. Suppress the generic post-step render in that
         // case or it would immediately replace the future image with the
@@ -7475,6 +7496,11 @@ impl ApplicationHandler for App {
                         // Rendering must finish while the future Bus is still
                         // live. The worker otherwise races the restore and the
                         // generic renderer below can present the anchor instead.
+                        // The rewind makes frame numbers repeat, so a change
+                        // of run-ahead depth must not look like a frame that
+                        // is already on screen.
+                        self.last_rendered_emulated_frame = None;
+                        self.last_submitted_render_frame = None;
                         runahead_presented = self.finish_render_for_current_frame();
                         if !runahead_presented {
                             error!("run-ahead disabled: speculative frame was not renderable");

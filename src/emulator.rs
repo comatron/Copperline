@@ -84,6 +84,10 @@ pub struct Emulator {
     /// and serial output are withheld, and committed-frame statistics do not
     /// count work that the next burst will re-emulate.
     runahead_speculative: bool,
+    /// Interactive-window stepping (see `set_frame_aligned`).
+    frame_aligned: bool,
+    /// Emulated time a frame-aligned step still has to be paced to.
+    pending_pace: Option<f64>,
     cpu_cycles_per_instruction: f64,
     real_pacing_budget_mode: RealPacingBudgetMode,
     /// Fast batch/trace-JIT CPU execution (`[cpu] jit`). The run loop then
@@ -503,6 +507,8 @@ impl Emulator {
             warp_input_yield: false,
             runahead_phase: false,
             runahead_speculative: false,
+            frame_aligned: false,
+            pending_pace: None,
             cpu_cycles_per_instruction,
             real_pacing_budget_mode,
             cpu_jit: false,
@@ -1419,6 +1425,7 @@ impl Emulator {
         self.bus_mut().reset_for_keyboard_reset();
         self.machine.reset_after_bus_reset();
         self.stats = EmuStats::default();
+        self.pending_pace = None;
         self.reset_realtime_quantum();
         Ok(())
     }
@@ -1431,6 +1438,7 @@ impl Emulator {
         self.bus_mut().power_on_reset();
         self.machine.reset_after_bus_reset();
         self.stats = EmuStats::default();
+        self.pending_pace = None;
         self.reset_realtime_quantum();
         Ok(())
     }
@@ -1666,6 +1674,8 @@ impl Emulator {
         }
         self.fastest_last_quantum_end = None;
         self.fastest_frontend_wait = Duration::ZERO;
+        // A wait owed on the old timeline means nothing on the new one.
+        self.pending_pace = None;
         if self.stats.started_at.is_none() && !self.paces_realtime() {
             return;
         }
@@ -1822,6 +1832,46 @@ impl Emulator {
         self.runahead_phase = on;
     }
 
+    /// Low-latency stepping for the interactive window: `step_frame` runs
+    /// exactly one hardware video frame instead of a CPU-budget quantum, and
+    /// leaves the real-time sleep to the caller (`pacing_wait` /
+    /// `pace_pending`), so the finished picture can be presented first and
+    /// host input sampled after the wait. The "fastest" CPU governor keeps
+    /// the ordinary quantum, which its load measurement depends on.
+    pub fn set_frame_aligned(&mut self, on: bool) {
+        self.frame_aligned = on;
+        if !on {
+            self.pending_pace = None;
+        }
+    }
+
+    fn steps_whole_frames(&self) -> bool {
+        self.frame_aligned && self.fastest.is_none()
+    }
+
+    /// Host time left before the next frame-aligned step is due; `None`
+    /// when no pacing is outstanding.
+    pub fn pacing_wait(&self) -> Option<Duration> {
+        if !self.paces_realtime() {
+            return None;
+        }
+        let target = realtime_device_time_target(
+            self.stats.started_at?,
+            self.pending_pace?,
+            self.bus().live_audio_output_lead_seconds(),
+        )?;
+        Some(target.saturating_duration_since(Instant::now()))
+    }
+
+    /// Sleep out whatever is left of the outstanding pacing wait.
+    pub fn pace_pending(&mut self) {
+        if let Some(target) = self.pending_pace.take() {
+            if self.paces_realtime() {
+                self.pace_to_emulated_target(target);
+            }
+        }
+    }
+
     pub fn runahead_phase(&self) -> bool {
         self.runahead_phase
     }
@@ -1893,6 +1943,10 @@ impl Emulator {
     /// No-op when unpaced (warp/headless).
     pub fn pace_runahead_burst(&mut self, anchor_end_seconds: f64) {
         if !self.paces_realtime() {
+            return;
+        }
+        if self.steps_whole_frames() {
+            self.pending_pace = Some(anchor_end_seconds);
             return;
         }
         self.pace_to_emulated_target(anchor_end_seconds);
@@ -2518,6 +2572,7 @@ impl Emulator {
 
     pub fn reset_stats(&mut self) {
         self.stats = EmuStats::default();
+        self.pending_pace = None;
         self.bus_mut().reset_profile_stats();
     }
 
@@ -2923,9 +2978,15 @@ impl Emulator {
             .fastest
             .is_some()
             .then(|| (self.bus().emulated_seconds(), self.retired_instructions));
+        let whole_frame = pc_outside.is_none() && self.steps_whole_frames();
+        let start_frame = self.bus().emulated_frames();
         let mut remaining = self.realtime_quantum_remaining;
         let mut cpu_idle = self.realtime_quantum_cpu_idle;
-        if remaining == 0 {
+        if whole_frame {
+            // Only a safety net against a beam that never wraps; the frame
+            // boundary below ends the step.
+            remaining = self.instruction_budget().saturating_mul(8);
+        } else if remaining == 0 {
             remaining = self.instruction_budget();
             cpu_idle = false;
         }
@@ -2967,8 +3028,14 @@ impl Emulator {
             if self.machine.ui_debug_stop_pending() {
                 break;
             }
+            if whole_frame && self.bus().emulated_frames() != start_frame {
+                break;
+            }
         }
         self.end_wait_loop();
+        if whole_frame {
+            remaining = 0;
+        }
         self.realtime_quantum_remaining = remaining;
         self.realtime_quantum_cpu_idle = remaining != 0 && cpu_idle;
         let baseline_busy = busy_started.elapsed();
@@ -2997,10 +3064,13 @@ impl Emulator {
         // headless runs advance the deterministic core unthrottled. During a
         // run-ahead burst the sleep is deferred to the burst's anchor target
         // (`pace_runahead_burst`), so speculative frames retire unpaced.
-        let slept = if self.paces_realtime() && !self.runahead_phase {
-            self.sleep_until_realtime_device_time()
-        } else {
+        let slept = if !self.paces_realtime() || self.runahead_phase {
             Duration::ZERO
+        } else if whole_frame {
+            self.pending_pace = Some(self.bus().emulated_seconds());
+            Duration::ZERO
+        } else {
+            self.sleep_until_realtime_device_time()
         };
         let busy = busy_started.elapsed().saturating_sub(slept);
         self.stats.busy += busy;
@@ -3328,6 +3398,7 @@ impl Emulator {
             self.bus_mut().reset_for_keyboard_reset();
             self.machine.reset_after_bus_reset();
             self.stats = EmuStats::default();
+            self.pending_pace = None;
         }
 
         Ok(ExecutedSlice {
@@ -7330,6 +7401,34 @@ mod tests {
         emu.set_runahead_speculative(false);
         emu.step_frame().unwrap();
         assert_eq!(emu.stats.frames, committed + 1);
+    }
+
+    #[test]
+    fn frame_aligned_step_ends_on_the_next_video_frame() {
+        let mut emu = emulator_with_audio(Box::new(crate::audio::NullSink));
+        // The CPU-budget quantum is not tied to the beam: some steps do not
+        // complete a frame, which left run-ahead with nothing new to show.
+        let mut uneven = 0;
+        for _ in 0..300 {
+            let before = emu.bus().emulated_frames();
+            emu.step_frame().unwrap();
+            uneven += u32::from(emu.bus().emulated_frames() - before != 1);
+        }
+        eprintln!("CPU-budget steps that did not advance exactly one frame: {uneven}/300");
+
+        emu.set_frame_aligned(true);
+        emu.step_frame().unwrap();
+        for _ in 0..300 {
+            let before = emu.bus().emulated_frames();
+            emu.step_frame().unwrap();
+            assert_eq!(emu.bus().emulated_frames(), before + 1);
+        }
+        // Unpaced machines never owe a wait.
+        assert!(emu.pacing_wait().is_none());
+        // Nor does a wait survive a jump of the timeline.
+        emu.pending_pace = Some(1000.0);
+        emu.reset_stats();
+        assert!(emu.pending_pace.is_none());
     }
 
     #[test]

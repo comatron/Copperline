@@ -690,9 +690,9 @@ changing frames and avoids rebuilding several large temporary buffers at
 field rate; thread-local ownership keeps the synchronous browser/native paths
 and the desktop worker independent without locking.
 
-`window.rs` starts a persistent `copperline-render` worker by default.
-`COPPERLINE_THREADED_RENDER=0` (also `false`, `off`, or `no`) disables the
-worker and uses the synchronous wrapper path. The default worker owns a
+This low-latency build renders synchronously by default.
+`COPPERLINE_THREADED_RENDER=1` makes `window.rs` start a persistent
+`copperline-render` worker instead. The worker owns a
 scratch framebuffer and the deinterlacer history, calls
 `bitplane::render_from_input`, applies the same presentation post-processing
 as the synchronous path, and returns a presentation framebuffer tagged with

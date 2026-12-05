@@ -2244,12 +2244,14 @@ pub(super) fn threaded_present_enabled() -> bool {
 }
 
 pub(super) fn threaded_render_enabled() -> bool {
+    // Off by default in this low-latency build: the worker's result is
+    // usually picked up only on the following pass, about a frame later.
     match crate::envcfg::var("COPPERLINE_THREADED_RENDER") {
         Some(v) => !matches!(
             v.trim().to_ascii_lowercase().as_str(),
             "" | "0" | "false" | "off" | "no"
         ),
-        None => true,
+        None => false,
     }
 }
 

@@ -7819,6 +7819,30 @@ fn launcher_run_keeps_panel_open_on_error() {
 }
 
 #[test]
+fn run_ahead_always_has_a_new_frame_when_stepping_whole_frames() {
+    let mut app = test_app();
+    app.powered_on = true;
+    app.emu.set_frame_aligned(true);
+    app.emu.step_frame().expect("boot frame");
+    // Change the depth along the way: rewound frame numbers repeat then.
+    for depth in [1, 1, 1, 2, 2, 1, 4, 1] {
+        for _ in 0..20 {
+            app.emu.step_frame().expect("anchor frame");
+            let anchor = app.emu.runahead_snapshot().expect("snapshot");
+            app.emu.set_runahead_speculative(true);
+            for _ in 0..depth {
+                app.emu.step_frame().expect("speculative frame");
+            }
+            app.emu.set_runahead_speculative(false);
+            app.last_rendered_emulated_frame = None;
+            app.last_submitted_render_frame = None;
+            assert!(app.finish_render_for_current_frame(), "depth {depth}");
+            app.emu.runahead_restore(&anchor).expect("restore");
+        }
+    }
+}
+
+#[test]
 fn state_load_closes_launcher_and_powers_restored_machine() {
     let path = std::env::temp_dir().join(format!(
         "copperline-launcher-state-load-{}.clstate",

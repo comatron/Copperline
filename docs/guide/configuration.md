@@ -1839,11 +1839,10 @@ Saved auto-launch configurations use these window preferences too. Changing
 `window_scale` by running a configuration from Debug applies the new size when
 returning to Play, leaving the inspector workspace at its current size.
 
-Rendering completed frames uses a worker thread by default so emulation can
-advance while the previous frame is painted. The worker is an implementation
-detail of presentation: screenshots, frame dumps, and recordings wait for
-the exact frame they save. `COPPERLINE_THREADED_RENDER=0` forces the old
-synchronous render path for comparison. Presenting the composed frame --
+This low-latency build renders each completed frame before presenting it.
+`COPPERLINE_THREADED_RENDER=1` renders on a worker thread instead, which
+adds about a frame of delay; screenshots, frame dumps, and recordings wait
+for the exact frame they save either way. Presenting the composed frame --
 the texture upload, the GPU passes and the wait for the display's vsync --
 runs on a second worker, so the main thread's redraw ends at hand-off;
 `COPPERLINE_THREADED_PRESENT=0` presents from the main thread instead.
