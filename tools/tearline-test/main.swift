@@ -13,6 +13,8 @@ struct Settings {
     var mode = 1
     var vsync = false
     var phase = 0.5
+    var drawables = 3
+    var measuring = true
     var vsyncTicks: UInt64 = 0
     var periodSeconds = 1.0 / 60.0
 }
@@ -62,6 +64,39 @@ vertex Out quad_vertex(uint i [[vertex_id]], constant Quad &q [[buffer(0)]]) {
 fragment float4 quad_fragment(Out in [[stage_in]]) { return in.color; }
 """
 
+/// What happened to the second picture of each refresh.
+struct Samples {
+    var acquire: [Double] = []   // time spent waiting for a free drawable
+    var late: [Double] = []      // handed over after its chosen moment
+    var delay: [Double] = []     // chosen moment to on screen, as macOS reports
+    var unreported = 0           // pictures macOS gave no screen time for
+}
+
+let sampleLock = NSLock()
+var samples = Samples()
+
+func record(_ body: (inout Samples) -> Void) {
+    sampleLock.lock()
+    body(&samples)
+    sampleLock.unlock()
+}
+
+func takeSamples() -> Samples {
+    sampleLock.lock()
+    defer { sampleLock.unlock() }
+    let taken = samples
+    samples = Samples()
+    return taken
+}
+
+/// "min / middle / 95 %" of a list of times, in milliseconds.
+func spread(_ values: [Double]) -> String {
+    if values.isEmpty { return "keine Werte" }
+    let v = values.sorted()
+    return String(format: "%.2f / %.2f / %.2f ms", v[0] * 1000, v[v.count / 2] * 1000,
+                  v[min(v.count - 1, v.count * 95 / 100)] * 1000)
+}
+
 struct Quad {
     var rect: SIMD4<Float>
     var color: SIMD4<Float>
@@ -83,17 +118,20 @@ final class Renderer {
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    /// One picture: dark background, one vertical bar, two status marks.
-    func present(barAt x: Double, settings: Settings) {
-        autoreleasepool {
+    /// One picture, drawn but not yet handed over: dark background, one
+    /// vertical bar, status marks. Waiting for a free drawable happens here,
+    /// ahead of the chosen moment.
+    func prepare(barAt x: Double, settings: Settings) -> (MTLCommandBuffer, CAMetalDrawable, Double)? {
+            let asked = mach_absolute_time()
             guard let drawable = layer.nextDrawable(),
-                  let commands = queue.makeCommandBuffer() else { return }
+                  let commands = queue.makeCommandBuffer() else { return nil }
+            let acquire = seconds(mach_absolute_time() - asked)
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = drawable.texture
             pass.colorAttachments[0].loadAction = .clear
             pass.colorAttachments[0].storeAction = .store
             pass.colorAttachments[0].clearColor = MTLClearColorMake(0.06, 0.06, 0.08, 1)
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
             encoder.setRenderPipelineState(pipeline)
             var quads = [Quad(rect: SIMD4(Float(x), 0, 0.025, 1), color: SIMD4(0.85, 0.85, 0.85, 1))]
             // Green: VSync off. Red: VSync on.
@@ -109,59 +147,128 @@ final class Renderer {
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             }
             encoder.endEncoding()
-            commands.present(drawable)
-            commands.commit()
+            return (commands, drawable, acquire)
+    }
+
+    func present(barAt x: Double, settings: Settings) {
+        guard let (commands, drawable, _) = prepare(barAt: x, settings: settings) else { return }
+        commands.present(drawable)
+        commands.commit()
+    }
+
+    /// Two pictures in one refresh: the bar left at the refresh, right
+    /// `phase` of a refresh later.
+    func presentSplit(settings: Settings) {
+        guard let (first, firstDrawable, _) = prepare(barAt: 0.25, settings: settings) else { return }
+        let period = ticks(settings.periodSeconds)
+        // The link's stamp is the refresh it is preparing, which can be
+        // more than one ahead: take the very next one.
+        var base = locked { shared.vsyncTicks }
+        let now = mach_absolute_time()
+        if base <= now { base += ((now - base) / period + 1) * period }
+        if base > now + period { base -= ((base - now - 1) / period) * period }
+        wait(until: base)
+        first.present(firstDrawable)
+        first.commit()
+        guard let (second, secondDrawable, acquire) = prepare(barAt: 0.72, settings: settings) else { return }
+        let target = base + ticks(settings.periodSeconds * settings.phase)
+        wait(until: target)
+        let late = seconds(mach_absolute_time() - target)
+        let chosen = seconds(target)
+        secondDrawable.addPresentedHandler { shown in
+            let at = shown.presentedTime
+            record { s in
+                if at > 0 { s.delay.append(at - chosen) } else { s.unreported += 1 }
+            }
+        }
+        second.present(secondDrawable)
+        second.commit()
+        record { s in
+            s.acquire.append(acquire)
+            s.late.append(late)
         }
     }
 
     func run() {
+        // The automatic measurement: (drawables, phase), five seconds each,
+        // after the fullscreen animation has settled.
+        let steps: [(Int, Double)] = [(3, 0.25), (3, 0.5), (3, 0.75), (2, 0.25), (2, 0.5), (2, 0.75)]
         let start = mach_absolute_time()
+        var step = -1
         var reported = start
         var pictures = 0
-        var worstLate = 0.0
         while true {
-            let settings = locked { shared }
-            if layer.displaySyncEnabled != settings.vsync {
-                layer.displaySyncEnabled = settings.vsync
-            }
-            if settings.mode == 1 {
-                // A bar sweeping across the screen, as many pictures as it takes.
-                let t = seconds(mach_absolute_time() - start)
-                present(barAt: (t * 0.6).truncatingRemainder(dividingBy: 1.0), settings: settings)
-                pictures += 1
-                if !settings.vsync { usleep(700) }
-            } else if settings.vsyncTicks != 0 {
-                // Two pictures per refresh at chosen moments: bar left at the
-                // refresh, bar right `phase` of a refresh later.
-                let period = ticks(settings.periodSeconds)
-                var base = settings.vsyncTicks
+            autoreleasepool {
                 let now = mach_absolute_time()
-                // The link's stamp is the refresh it is preparing, which can
-                // be more than one ahead: take the very next one.
-                if base <= now { base += ((now - base) / period + 1) * period }
-                if base > now + period { base -= ((base - now - 1) / period) * period }
-                wait(until: base)
-                present(barAt: 0.25, settings: settings)
-                let target = base + ticks(settings.periodSeconds * settings.phase)
-                wait(until: target)
-                worstLate = max(worstLate, seconds(mach_absolute_time() - target))
-                present(barAt: 0.72, settings: settings)
-                pictures += 2
-            } else {
-                usleep(1000)
-            }
-            let now = mach_absolute_time()
-            let span = seconds(now - reported)
-            if span >= 3.0 {
-                print(String(format: "Test %d, VSync %@: %.0f Bilder/s, Bildschirm %.1f Hz, Weckfehler max %.2f ms",
-                             settings.mode, settings.vsync ? "an" : "aus", Double(pictures) / span,
-                             1.0 / settings.periodSeconds, worstLate * 1000))
-                fflush(stdout)
-                reported = now
-                pictures = 0
-                worstLate = 0
+                var settings = locked { shared }
+                if settings.measuring {
+                    let wanted = Int((seconds(now - start) - 3.0) / 5.0 + 1.0) - 1
+                    if seconds(now - start) >= 3.0 && wanted != step {
+                        if step >= 0 { report(settings: settings, pictures: pictures, span: seconds(now - reported)) }
+                        step = wanted
+                        _ = takeSamples()
+                        reported = now
+                        pictures = 0
+                        locked {
+                            if step < steps.count {
+                                shared.mode = 2
+                                shared.vsync = false
+                                shared.drawables = steps[step].0
+                                shared.phase = steps[step].1
+                            } else {
+                                shared.measuring = false
+                                shared.drawables = 3
+                                shared.phase = 0.5
+                            }
+                        }
+                        if step >= steps.count {
+                            print("\nMessung fertig. Mit Esc beenden und die Datei protokoll.txt schicken.\n")
+                            fflush(stdout)
+                        }
+                        settings = locked { shared }
+                    }
+                }
+                if layer.displaySyncEnabled != settings.vsync {
+                    layer.displaySyncEnabled = settings.vsync
+                }
+                if layer.maximumDrawableCount != settings.drawables {
+                    layer.maximumDrawableCount = settings.drawables
+                }
+                if settings.mode == 1 {
+                    // A bar sweeping across the screen, as many pictures as it takes.
+                    let t = seconds(mach_absolute_time() - start)
+                    present(barAt: (t * 0.6).truncatingRemainder(dividingBy: 1.0), settings: settings)
+                    pictures += 1
+                    if !settings.vsync { usleep(700) }
+                } else if settings.vsyncTicks != 0 {
+                    presentSplit(settings: settings)
+                    pictures += 2
+                } else {
+                    usleep(1000)
+                }
+                let after = mach_absolute_time()
+                if !settings.measuring && seconds(after - reported) >= 3.0 {
+                    report(settings: settings, pictures: pictures, span: seconds(after - reported))
+                    reported = after
+                    pictures = 0
+                }
             }
         }
+    }
+
+    func report(settings: Settings, pictures: Int, span: Double) {
+        let s = takeSamples()
+        print(String(format: "%@Test %d, VSync %@, Puffer %d, Trennlinie %.0f %%: %.0f Bilder/s, Bildschirm %.1f Hz",
+                     settings.measuring ? "MESSUNG " : "", settings.mode, settings.vsync ? "an" : "aus",
+                     settings.drawables, settings.phase * 100, Double(pictures) / span,
+                     1.0 / settings.periodSeconds))
+        if settings.mode == 2 {
+            print("   Warten auf Puffer (min / mitte / 95 %): " + spread(s.acquire))
+            print("   Übergabe zu spät  (min / mitte / 95 %): " + spread(s.late))
+            print("   bis zum Schirm    (min / mitte / 95 %): " + spread(s.delay)
+                  + "  (\(s.delay.count) gemeldet, \(s.unreported) ohne Zeit)")
+        }
+        fflush(stdout)
     }
 }
 
@@ -234,9 +341,11 @@ CVDisplayLinkSetOutputHandler(link) { _, _, output, _, _ in
 CVDisplayLinkStart(link)
 
 NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-    switch event.keyCode {
-    case 53, 12: // Esc, Q
+    if event.keyCode == 53 || event.keyCode == 12 { // Esc, Q
         exit(0)
+    }
+    if locked({ shared.measuring }) { return nil }
+    switch event.keyCode {
     case 49: // space
         locked { shared.mode = shared.mode == 1 ? 2 : 1 }
     case 9: // V
@@ -267,6 +376,8 @@ do {
 
 print("""
 
+  Zuerst läuft etwa 35 Sekunden eine automatische Messung. Bitte warten.
+  Danach:
   Leertaste: Test 1 / Test 2      V: VSync an/aus
   Pfeil hoch/runter: Trennlinie   Esc: beenden
 

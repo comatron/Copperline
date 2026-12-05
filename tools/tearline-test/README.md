@@ -9,7 +9,10 @@ xcrun swiftc -swift-version 5 -O -o risstest main.swift
 MTL_HUD_ENABLED=1 ./risstest
 ```
 
-It opens fullscreen with display sync off. The Metal HUD shows whether the
+It opens fullscreen with display sync off and first measures for about
+35 seconds: two pictures per refresh with three and two drawables at three
+moments, reporting how long a drawable took, how late the picture was
+handed over and when macOS says it reached the screen. The Metal HUD shows whether the
 layer goes to the display directly or is composited.
 
 - Test 1 (one yellow mark): a bar sweeps across. Broken, offset pieces mean
