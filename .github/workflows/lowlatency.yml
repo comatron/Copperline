@@ -1,0 +1,41 @@
+name: Low-latency test build
+
+# Fork-only: an Apple Silicon test image of the low-latency branch.
+# Plain release build (no profile-guided optimisation).
+on:
+  push:
+    branches: [low-latency]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: lowlatency-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build macOS dmg (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowlatency-arm64
+      - name: Build dmg
+        env:
+          MACOS_UNIVERSAL: "0"
+          OUTPUT: Copperline-lowlatency-arm64.dmg
+        run: packaging/macos/build-dmg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: copperline-lowlatency-macos-arm64
+          path: Copperline-lowlatency-arm64.dmg
+          if-no-files-found: error
+          retention-days: 14
