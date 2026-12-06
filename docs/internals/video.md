@@ -703,10 +703,11 @@ instead of being shown after the machine timeline changes.
 The worker never mutates emulator-visible hardware state. `CLXDAT`
 collisions are CPU-visible Denise state, so the bus completes unread live
 collision replay to the end of the frame before rolling the frame buffers.
-The synchronous fallback still ORs the render result's collision bits into
-Denise after painting, but the threaded path treats those bits as diagnostic
-render output and records only the returned render timing on the main
-thread.
+Both window paths (the worker and the synchronous render, through
+`bitplane::render_for_presentation`) treat the renderer's collision bits as
+diagnostic output and record only its timing, so the guest reads the same
+CLXDAT whichever thread paints. The frontend-free `bitplane::render` still ORs
+them into Denise.
 
 The render worker returns a chipset picture to the main thread. A second
 worker, `copperline-present`, owns the GPU surface, textures and shader

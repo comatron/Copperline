@@ -4975,6 +4975,30 @@ pub fn render(bus: &mut Bus, fb: &mut [u32]) -> Option<ContentRect> {
     })
 }
 
+/// Synchronous render for a window that shows the frame: like [`render`], but
+/// without feeding the renderer's collision bits back into Denise. The bus
+/// completes CPU-visible collision state itself at frame end, as it does for
+/// the render worker, so which thread paints a frame cannot change what the
+/// guest reads from CLXDAT.
+pub fn render_for_presentation(bus: &mut Bus, fb: &mut [u32]) -> Option<ContentRect> {
+    thread_local! {
+        static RENDER_INPUT_SCRATCH: std::cell::RefCell<Option<RenderInput>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    RENDER_INPUT_SCRATCH.with(|scratch| {
+        let mut scratch = scratch.borrow_mut();
+        match scratch.as_mut() {
+            Some(input) => input.refill_from_bus(bus),
+            None => *scratch = Some(RenderInput::from_bus(bus)),
+        }
+        let input = scratch.as_mut().expect("scratch render input present");
+        let result = render_from_input(input, fb);
+        input.release_shared_frame_data();
+        bus.record_video_render_frame(result.timing);
+        result.content_rect
+    })
+}
+
 /// What [`render_reusing_previous`] did with the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReuseRender {
