@@ -1298,12 +1298,22 @@ fn emulation_rows(s: &MenuState) -> Vec<MenuRow> {
             )
         })
         .collect();
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Floppy Speed", speeds).available(s.floppy_speed_applies),
         MenuRow::toggle("Rewind", MenuAction::ToggleRewind, s.rewind),
         MenuRow::submenu("Run Ahead", run_ahead_rows(s)),
-        MenuRow::toggle("Latency Auto-Tune", MenuAction::ToggleAutoTune, s.auto_tune),
-    ]
+    ];
+    // The auto-tune still stalls the machine while it measures, so it stays
+    // out of the menu for now. Set this to true to offer it again.
+    const SHOW_LATENCY_AUTO_TUNE: bool = false;
+    if SHOW_LATENCY_AUTO_TUNE || s.auto_tune {
+        rows.push(MenuRow::toggle(
+            "Latency Auto-Tune",
+            MenuAction::ToggleAutoTune,
+            s.auto_tune,
+        ));
+    }
+    rows
 }
 
 /// Run-ahead levels offered by the menu; 0 is off. Mirrors

@@ -1838,6 +1838,9 @@ pub struct App {
     auto_tune: Option<auto_tune::AutoTune>,
     /// The live audio lead an auto-tune settled on, to be kept.
     tuned_lead_ms: Option<u32>,
+    /// Whether the menu or configuration screen was holding the machine on
+    /// the last pass of the loop.
+    ui_held: bool,
     /// The overlay's formatted lines and sampling baseline.
     perf: PerfOverlay,
     /// Screen tint in effect ([display] tint). Presentation only, applied
@@ -3583,6 +3586,7 @@ impl App {
             vsync,
             auto_tune: None,
             tuned_lead_ms: None,
+            ui_held: false,
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(false),
             ),
@@ -7189,6 +7193,17 @@ impl ApplicationHandler for App {
         // looking at.
         let picking = self.native_pick_pending();
         let running = self.machine_advances();
+        // Entering or leaving the held state mutes or unmutes the sound, and
+        // leaving it resumes pacing from now rather than chasing the pause.
+        let held = self.ui_holds_machine();
+        if held != self.ui_held {
+            self.ui_held = held;
+            if held {
+                self.sync_live_audio_suspension();
+            } else {
+                self.finish_host_io_pause();
+            }
+        }
         // While a transient overlay is up, keep the loop awake (and, when
         // the machine is paused/off, request repaints) so the message
         // fades on schedule instead of freezing on the last drawn frame.

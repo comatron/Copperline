@@ -534,7 +534,7 @@ the guest. Overlay panels remain modal: their keys and clicks stay in the UI.
   inactive. The start-up value is `[emulation] run_ahead_frames` or
   `--run-ahead`; the full compatibility list is in
   [Configuration](configuration.md).
-- **Latency Auto-Tune**: finds the tightest settings this computer sustains.
+- **Latency Auto-Tune** (hidden for now; `SHOW_LATENCY_AUTO_TUNE` in `src/video/menu.rs` offers it again): finds the tightest settings this computer sustains.
   Start it while the program you play is running with sound, leave the window
   alone for about two minutes, and choose the row again to cancel. It first
   tries run-ahead from 1 frame upwards, accepting a depth while emulating and
@@ -2010,3 +2010,5 @@ for that, and for writing the `[keyboard]` table by hand.
 Saved maps live next to the gamepad calibrations, in
 `~/Documents/Copperline/keymap.toml` (same per-platform locations as above).
 Deleting the file restores the defaults.
+
+While the pop-up menu or the configuration screen is up, the machine is held and silent, so drawing them cannot starve the sound.
