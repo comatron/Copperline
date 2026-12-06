@@ -35,6 +35,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: lowlatency-windows-x64
+      # asio-sys can download the SDK itself, but its unpacking fails under
+      # the runner's PowerShell, so fetch it here.
+      - name: Fetch the ASIO SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.steinberg.net/asiosdk -OutFile "$env:RUNNER_TEMP\asiosdk.zip"
+          Expand-Archive "$env:RUNNER_TEMP\asiosdk.zip" -DestinationPath "$env:RUNNER_TEMP\asio"
+          $header = Get-ChildItem "$env:RUNNER_TEMP\asio" -Recurse -Filter asiodrivers.h | Select-Object -First 1
+          if (-not $header) { throw "no asiodrivers.h in the ASIO SDK download" }
+          $sdk = $header.Directory.Parent.FullName
+          Get-ChildItem $sdk | ForEach-Object Name
+          "CPAL_ASIO_DIR=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build zip
         shell: pwsh
         env:
