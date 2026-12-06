@@ -943,7 +943,7 @@ fn framing_row(s: &MenuState) -> MenuRow {
 }
 
 fn video_rows(s: &MenuState) -> Vec<MenuRow> {
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Menu Size", menu_size_rows(s)).with_value(s.menu_scale.label()),
         MenuRow::submenu("Pixel Aspect", aspect_rows(s)),
         framing_row(s),
@@ -966,8 +966,16 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Monitor Bezel", bezel_rows(s)),
         MenuRow::toggle("Performance", MenuAction::TogglePerfOverlay, s.perf_overlay),
         MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
-        MenuRow::toggle("Frame Lock", MenuAction::ToggleFrameLock, s.frame_lock),
-    ]
+    ];
+    // Frame Lock is only built for macOS; elsewhere it changes nothing.
+    if cfg!(target_os = "macos") {
+        rows.push(MenuRow::toggle(
+            "Frame Lock",
+            MenuAction::ToggleFrameLock,
+            s.frame_lock,
+        ));
+    }
+    rows
 }
 
 /// The player build's video section: the full build's minus the rows a
