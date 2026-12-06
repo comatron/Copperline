@@ -413,9 +413,16 @@ mod clock {
             // SAFETY: an all-zero DWM_TIMING_INFO is a valid value to fill in.
             let mut info: DWM_TIMING_INFO = unsafe { std::mem::zeroed() };
             info.cbSize = std::mem::size_of::<DWM_TIMING_INFO>() as u32;
-            // A null window asks for the desktop composition's own timing.
-            // SAFETY: `info` is live and sized as `cbSize` says.
-            if unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) } != 0 {
+            // The window's own monitor; the desktop composition's timing
+            // (a null window) if the handle is refused.
+            let hwnd = self.display as usize as *mut std::ffi::c_void;
+            // SAFETY: `info` is live and sized as `cbSize` says; a stale
+            // handle only makes the call fail.
+            let mut result = unsafe { DwmGetCompositionTimingInfo(hwnd, &mut info) };
+            if result != 0 {
+                result = unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) };
+            }
+            if result != 0 {
                 return None;
             }
             if info.qpcVBlank == 0 || info.qpcRefreshPeriod == 0 {
@@ -485,6 +492,8 @@ pub(super) struct FrameLock {
     /// Why the lock stands aside, for the overlay and the log.
     pub aside: Option<&'static str>,
     logged_aside: Option<&'static str>,
+    /// What the last failed attempt measured, for the log.
+    pub diag: String,
 }
 
 impl FrameLock {
@@ -553,13 +562,19 @@ impl FrameLock {
     }
 
     /// The first thing missing when the display gave no usable timing.
-    pub fn why_no_timing(&self) -> &'static str {
+    pub fn why_no_timing(&mut self) -> &'static str {
         let Some(clock) = self.clock.as_ref() else {
             return "no display clock";
         };
         let Some(timing) = clock.timing() else {
             return "no display timing";
         };
+        self.diag = format!(
+            "period {:.3} ms frame {}",
+            timing.period.as_secs_f64() * 1000.0,
+            self.frame_seconds
+                .map_or("?".to_string(), |s| format!("{:.3} ms", s * 1000.0)),
+        );
         match self.frame_seconds {
             None => "frame length unknown",
             Some(seconds) if cadence(timing.period, seconds).is_none() => "refresh does not fit",

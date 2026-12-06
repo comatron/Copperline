@@ -446,13 +446,14 @@ impl App {
             self.perf.log_samples = self.perf.log_samples.wrapping_add(1);
             if self.perf.log_samples % 2 == 0 {
                 log::info!(
-                    "latency: {} | vsync {} runahead {} asio {}f/{}Hz lead {}ms",
+                    "latency: {} | vsync {} runahead {} asio {}f/{}Hz lead {}ms | lock {}",
                     lines.join(", "),
                     self.vsync,
                     self.run_ahead_frames,
                     crate::audio::asio_buffer_frames(),
                     crate::audio::asio_sample_rate(),
                     crate::audio::live_lead_ms(),
+                    self.frame_lock.diag,
                 );
             }
         }
@@ -1682,10 +1683,15 @@ fn window_display_id(window: &Window) -> Option<u32> {
     window.current_monitor().map(|monitor| monitor.native_id())
 }
 
-/// Windows has one compositor clock for every display, so one id will do.
+/// On Windows the window handle stands for the display: the compositor
+/// reports the refresh of the monitor the window is on.
 #[cfg(windows)]
-fn window_display_id(_window: &Window) -> Option<u32> {
-    Some(0)
+fn window_display_id(window: &Window) -> Option<u32> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u32),
+        _ => None,
+    }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

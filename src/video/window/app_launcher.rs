@@ -1620,6 +1620,11 @@ impl App {
             cfg.audio.output_enabled,
             cfg.audio.output_device.as_deref(),
         );
+        // The sink is built with the lead, ASIO buffer and rate in force when
+        // it opens, so they have to be set from this configuration first.
+        crate::audio::set_live_lead_ms(cfg.audio.live_lead_ms);
+        crate::audio::set_asio_buffer_frames(cfg.audio.asio_buffer_frames);
+        crate::audio::set_asio_sample_rate(cfg.audio.asio_sample_rate);
         let audio: Box<dyn AudioSink> =
             crate::audio::open_output_sink(realtime, &self.audio_output)
                 .context("Audio init failed")?;
