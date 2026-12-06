@@ -123,6 +123,12 @@ impl App {
         }
         // The lead is fixed when an output is opened, so open it again.
         crate::audio::set_live_lead_ms(setting.lead_ms);
+        self.reopen_audio_output();
+    }
+
+    /// Open the chosen audio output afresh, so a changed lead, buffer or rate
+    /// takes effect.
+    pub(super) fn reopen_audio_output(&mut self) {
         if !self.emu.bus().paula.audio.master_is_live_device() {
             return;
         }
@@ -132,7 +138,7 @@ impl App {
                 self.emu.bus_mut().paula.audio.set_master(sink);
                 self.sync_live_audio_suspension();
             }
-            Err(e) => warn!("auto-tune: could not reopen the audio output: {e:#}"),
+            Err(e) => warn!("could not reopen the audio output: {e:#}"),
         }
     }
 

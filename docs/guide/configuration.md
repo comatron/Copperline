@@ -174,7 +174,7 @@ range checks as the equivalent TOML fields:
 | `--window-scale SCALE` | `[display] window_scale` | initial window width and height multiplier, 0.5-4.0 (default 1) |
 | `--show-status-bar` / `--hide-status-bar` | `[display] status_bar` | status bar at start (default shown) |
 | `--perf-overlay` | `[display] perf_overlay` | show performance overlay at start |
-| `--menu-scale SIZE` | `[display] menu_scale` | size of the pop-up menu: `1x` (default) or `2x` |
+| `--menu-scale SIZE` | `[display] menu_scale` | size of the pop-up menu: `1x` or `2x` (default) |
 | `--rtc-time TIME` | `[machine] rtc_time` | seed battery clock with Unix seconds or `"YYYY-MM-DD HH:MM[:SS]"` |
 | `--rtc-frozen` | `[machine] rtc_frozen` | stop seeded clock at `--rtc-time` exactly |
 | `--audio` / `--noaudio` | `[audio] output_enabled` | enable (default) or disable real-time audio |
@@ -606,7 +606,7 @@ bundled AROS ROM like every other, and Commodore's A500/A2000 Kickstarts
 power_on = true            # false = start powered off at the test screen
 auto_launch = false        # true = the launcher runs this file at once
 pacing_budget = "cycles"   # "cycles" (hardware-accurate) or "instructions"
-realtime_priority = false  # true = raise the pacer/audio thread priority
+realtime_priority = true   # true = raise the pacer/audio thread priority
 warp_speed = "max"         # turbo limit: "2x", "4x", "8x", "16x", or "max"
 warp_input_yield = true    # warp drops to real time while you hold keys/buttons
 warp_boot = false          # warp the boot until storage goes idle
@@ -617,7 +617,7 @@ uaelib_files = false       # opt-in file helpers, below the --run directory
 rewind = false             # true = record rewind history from power-on
 rewind_budget_mb = 256     # host memory the rewind history may hold
 rewind_interval_frames = 25 # emulated frames per rewind step
-run_ahead_frames = 0       # run-ahead input-latency reduction, 0..4 (0 = off)
+run_ahead_frames = 1       # run-ahead input-latency reduction, 0..4 (0 = off, default 1)
 ```
 
 The deterministic cycle-driven core is the only emulation timing. It is
@@ -1333,7 +1333,7 @@ bezel = "off"         # monitor front: "off" (default), "1084", or "classic"
 # bezel_stickers = "stickers"  # folder of PNG stickers for the bezel (default: none)
 perf_overlay = false  # show the performance overlay at start (default false)
 tint = "none"         # "none" (default), "bw", "green", "amber", or "sepia"
-menu_scale = "1x"     # size of the pop-up menu: "1x" (default) or "2x"
+menu_scale = "2x"     # size of the pop-up menu: "1x" or "2x" (default)
 full_screen = false   # open borderless fullscreen at start (default false)
 maximized = false     # maximize with title bar and desktop taskbar (default false)
 monitor = "auto"      # host display: auto, primary, one-based number, or exact name
@@ -1767,7 +1767,7 @@ menu's *Screen Tint* item changes the tint live, and the change is
 *A/V & Emu* tab (*Video* category) has a *Screen tint* row for the same.
 `COPPERLINE_TINT=bw|green|...` overrides the config for a single run.
 
-`menu_scale` draws the pop-up menu at `"1x"` (the default) or `"2x"` -- the
+`menu_scale` draws the pop-up menu at `"1x"` or `"2x"` (the default) -- the
 whole menu, rows and text together.
 *Video Settings -> Menu Size* changes it live
 ([remembered like any menu setting](ui.md#menu-settings-persist)),
@@ -1979,6 +1979,8 @@ channel_mode = "stereo"     # "stereo" (default) or "mono"
 stereo_separation = 100     # 0-100; 100 = hardware panning, 0 = mono
 audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off"
 # stem_granularity = "master,source"  # default --audio-stems-mode; see below
+# asio_buffer_frames = 64  # ASIO buffer in frames, 16-8192 (0 = driver setting)
+# asio_sample_rate = 96000 # ASIO rate in Hz (0 = driver setting)
 # live_lead_ms = 40         # sound kept ahead of the output device, 20-1000; see below
 ```
 
@@ -2051,9 +2053,11 @@ On Windows, a build with the `asio` cargo feature (`cargo build --release
 --features asio`) can also play through an ASIO driver, bypassing the Windows
 mixer. The drivers appear in the device list as `ASIO: <driver name>`;
 `output_device = "asio"` takes the first one, and `"ASIO: focusrite"` the
-first whose name contains the rest. The buffer size is the one set in the
-driver's own control panel, so choose a small one there, and then lower
-`live_lead_ms` as far as the sound stays clean. A driver that cannot be opened
+first whose name contains the rest. `asio_buffer_frames` (for example 64)
+and `asio_sample_rate` (for example 96000) ask the driver for that buffer and
+rate, as a DAW does; both are also in the Audio Settings menu once an ASIO
+driver is listed, and 0 keeps what the driver's control panel has set. Then
+lower `live_lead_ms` as far as the sound stays clean. A driver that cannot be opened
 (or a build without ASIO) falls back to the system default output. Building
 needs LLVM's `libclang`; the ASIO SDK, used under its GPLv3 option, is
 downloaded during the build unless `CPAL_ASIO_DIR` points at an unpacked copy

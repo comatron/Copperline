@@ -9,11 +9,11 @@
 use crate::timebase::{Duration, Instant};
 
 /// Time a new setting is given before anything counts.
-const SETTLE: Duration = Duration::from_secs(3);
+const SETTLE: Duration = Duration::from_millis(1500);
 /// How long a run-ahead depth is measured.
-const RUN_AHEAD_MEASURE: Duration = Duration::from_secs(8);
+const RUN_AHEAD_MEASURE: Duration = Duration::from_secs(4);
 /// How long an audio lead is measured; dropouts are rarer than slow frames.
-const LEAD_MEASURE: Duration = Duration::from_secs(15);
+const LEAD_MEASURE: Duration = Duration::from_secs(6);
 /// How long to wait for sound before giving up.
 const SOUND_TIMEOUT: Duration = Duration::from_secs(30);
 /// Share of the frame period that emulating and rendering may take (99th
@@ -100,6 +100,8 @@ pub(super) struct AutoTune {
     work: Vec<Duration>,
     sustainable: u8,
     clean_lead: Option<u32>,
+    /// Since when the machine has not been running the depth being tried.
+    mismatch_since: Option<Instant>,
 }
 
 impl AutoTune {
@@ -138,6 +140,7 @@ impl AutoTune {
             work: Vec::new(),
             sustainable: 0,
             clean_lead: None,
+            mismatch_since: None,
         }
     }
 
@@ -169,8 +172,18 @@ impl AutoTune {
             return Step::Continue;
         }
         if self.phase == Phase::RunAhead && seen.run_ahead != self.current.run_ahead {
-            return self.end_run_ahead(now);
+            // A stall (a dialog, a media change) drops run-ahead for a
+            // moment; only a lasting refusal ends the phase.
+            let since = *self.mismatch_since.get_or_insert(now);
+            self.measure = None;
+            self.work.clear();
+            self.applied = Some(now);
+            if now.saturating_duration_since(since) > SOUND_TIMEOUT {
+                return self.end_run_ahead(now);
+            }
+            return Step::Continue;
         }
+        self.mismatch_since = None;
         let waited = now.saturating_duration_since(applied);
         if waited < SETTLE {
             return Step::Continue;

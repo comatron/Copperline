@@ -38,6 +38,10 @@ pub enum MenuAction {
     // Audio.
     SetAudioOutput(AudioOutputChoice),
     SetAudioFilter(AudioFilterMode),
+    /// ASIO device buffer in frames (0 = the driver's own setting).
+    SetAsioBuffer(u32),
+    /// ASIO sample rate in Hz (0 = the driver's own setting).
+    SetAsioRate(u32),
 
     // Video.
     SetOverscan(Overscan),
@@ -499,6 +503,9 @@ pub struct MenuState<'a> {
     pub perf_overlay: bool,
     pub vsync: bool,
     pub frame_lock: bool,
+    /// The ASIO buffer (frames) and sample rate (Hz) in force; 0 = driver.
+    pub asio_buffer: u32,
+    pub asio_rate: u32,
     /// Whether a latency auto-tune is running.
     pub auto_tune: bool,
     pub warp: bool,
@@ -769,10 +776,37 @@ fn audio_rows(s: &MenuState) -> Vec<MenuRow> {
     })
     .collect();
 
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Audio Output", outputs),
         MenuRow::submenu("Audio Filter", filters),
-    ]
+    ];
+    if s.audio_devices.iter().any(|d| d.starts_with("ASIO: ")) {
+        let buffers = [0u32, 32, 64, 128, 256, 512]
+            .into_iter()
+            .map(|n| {
+                let label = if n == 0 {
+                    "Driver setting".to_string()
+                } else {
+                    format!("{n} frames")
+                };
+                MenuRow::choice(&label, MenuAction::SetAsioBuffer(n), s.asio_buffer == n)
+            })
+            .collect();
+        let rates = [0u32, 44_100, 48_000, 88_200, 96_000, 192_000]
+            .into_iter()
+            .map(|hz| {
+                let label = if hz == 0 {
+                    "Driver setting".to_string()
+                } else {
+                    format!("{} kHz", f64::from(hz) / 1000.0)
+                };
+                MenuRow::choice(&label, MenuAction::SetAsioRate(hz), s.asio_rate == hz)
+            })
+            .collect();
+        rows.push(MenuRow::submenu("ASIO Buffer", buffers));
+        rows.push(MenuRow::submenu("ASIO Sample Rate", rates));
+    }
+    rows
 }
 
 fn aspect_rows(s: &MenuState) -> Vec<MenuRow> {
@@ -1580,6 +1614,8 @@ mod tests {
             perf_overlay: false,
             vsync: true,
             frame_lock: false,
+            asio_buffer: 0,
+            asio_rate: 0,
             auto_tune: false,
             warp: false,
             warp_speed: WarpSpeed::Max,

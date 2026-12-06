@@ -384,6 +384,26 @@ impl TryFrom<RawConfig> for Config {
                     defaults.audio.live_lead_ms
                 }
             },
+            asio_buffer_frames: match raw.audio.asio_buffer_frames {
+                None => 0,
+                Some(v) if v == 0 || (16..=8192).contains(&v) => v,
+                Some(v) => {
+                    errors.push(anyhow!(
+                        "[audio] asio_buffer_frames must be 0 or 16-8192, got {v}"
+                    ));
+                    0
+                }
+            },
+            asio_sample_rate: match raw.audio.asio_sample_rate {
+                None => 0,
+                Some(v) if v == 0 || (8_000..=384_000).contains(&v) => v,
+                Some(v) => {
+                    errors.push(anyhow!(
+                        "[audio] asio_sample_rate must be 0 or 8000-384000, got {v}"
+                    ));
+                    0
+                }
+            },
         };
         let (floppy, floppy_connected, floppy_playlists) =
             parse_floppy(raw.floppy, defaults.floppy_connected)?;

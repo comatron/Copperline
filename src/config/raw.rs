@@ -402,6 +402,14 @@ impl RawConfig {
         );
         take(&mut self.floppy.speed, &overlay.floppy.speed);
         take(&mut self.audio.live_lead_ms, &overlay.audio.live_lead_ms);
+        take(
+            &mut self.audio.asio_buffer_frames,
+            &overlay.audio.asio_buffer_frames,
+        );
+        take(
+            &mut self.audio.asio_sample_rate,
+            &overlay.audio.asio_sample_rate,
+        );
         take(&mut self.display.status_bar, &overlay.display.status_bar);
         take(
             &mut self.display.perf_overlay,
@@ -1815,6 +1823,12 @@ pub(crate) struct RawAudio {
     /// Milliseconds of sound kept ahead of the host's output device.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) live_lead_ms: Option<u32>,
+    /// ASIO device buffer in frames (0 = the driver's own setting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) asio_buffer_frames: Option<u32>,
+    /// ASIO sample rate in Hz (0 = the driver's own setting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) asio_sample_rate: Option<u32>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]

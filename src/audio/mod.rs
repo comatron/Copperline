@@ -72,6 +72,41 @@ fn low_latency_buffer_size(macos: bool, supported: cpal::SupportedBufferSize) ->
     }
 }
 pub const MAX_LIVE_LEAD_MS: u32 = 1000;
+
+/// ASIO device buffer in frames and sample rate in Hz the next ASIO output is
+/// opened with (`[audio] asio_buffer_frames`, `asio_sample_rate`); 0 leaves
+/// what the driver's control panel has set.
+static ASIO_BUFFER_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static ASIO_SAMPLE_RATE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_asio_buffer_frames(frames: u32) {
+    ASIO_BUFFER_FRAMES.store(frames, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn asio_buffer_frames() -> u32 {
+    ASIO_BUFFER_FRAMES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_asio_sample_rate(hz: u32) {
+    ASIO_SAMPLE_RATE.store(hz, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn asio_sample_rate() -> u32 {
+    ASIO_SAMPLE_RATE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The buffer an ASIO output asks the driver for: the chosen size within the
+/// driver's range, or its own setting.
+#[cfg(feature = "frontend")]
+fn asio_buffer_size(supported: cpal::SupportedBufferSize) -> cpal::BufferSize {
+    match (asio_buffer_frames(), supported) {
+        (0, _) => cpal::BufferSize::Default,
+        (want, cpal::SupportedBufferSize::Range { min, max }) if min <= max => {
+            cpal::BufferSize::Fixed(want.clamp(min, max))
+        }
+        _ => cpal::BufferSize::Default,
+    }
+}
 /// The lead the next [`CpalSink`] is built with ([`set_live_lead_ms`]).
 static LIVE_LEAD_MS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(DEFAULT_LIVE_LEAD_MS);
@@ -563,9 +598,26 @@ impl CpalSink {
     ) -> Result<Self> {
         quiet_alsa_probe_logging();
         let (device, asio) = select_output(output_device)?;
-        let supported = device
+        let mut supported = device
             .default_output_config()
             .map_err(|e| anyhow!("query default output config: {e}"))?;
+        let want_rate = asio_sample_rate();
+        if asio && want_rate != 0 && supported.sample_rate() != want_rate {
+            let range = device
+                .supported_output_configs()
+                .ok()
+                .and_then(|mut ranges| {
+                    ranges.find(|r| {
+                        r.channels() >= 2
+                            && r.min_sample_rate() <= want_rate
+                            && want_rate <= r.max_sample_rate()
+                    })
+                });
+            match range {
+                Some(range) => supported = range.with_sample_rate(want_rate),
+                None => log::warn!("audio: the ASIO driver does not offer {want_rate} Hz"),
+            }
+        }
 
         // Paula mixing always feeds f32 stereo at MIX_SAMPLE_RATE.
         // The host stream uses the device's default rate and the
@@ -576,11 +628,14 @@ impl CpalSink {
         let config = cpal::StreamConfig {
             channels,
             sample_rate: supported.sample_rate(),
-            // An ASIO driver's buffer is the one set in its control panel.
-            buffer_size: low_latency_buffer_size(
-                small_buffer && !asio && cfg!(target_os = "macos"),
-                *supported.buffer_size(),
-            ),
+            buffer_size: if asio {
+                asio_buffer_size(*supported.buffer_size())
+            } else {
+                low_latency_buffer_size(
+                    small_buffer && cfg!(target_os = "macos"),
+                    *supported.buffer_size(),
+                )
+            },
         };
         let buffer_size = config.buffer_size;
 

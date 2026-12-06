@@ -1256,6 +1256,8 @@ fn run(args: Vec<String>, desktop: bool, error_dialog: &mut bool) -> Result<()> 
         Box::new(WavSink::new(wav_path)?)
     } else if live_audio {
         copperline::audio::set_live_lead_ms(cfg.audio.live_lead_ms);
+        copperline::audio::set_asio_buffer_frames(cfg.audio.asio_buffer_frames);
+        copperline::audio::set_asio_sample_rate(cfg.audio.asio_sample_rate);
         Box::new(CpalSink::new(
             realtime_priority,
             cfg.audio.output_device.as_deref(),

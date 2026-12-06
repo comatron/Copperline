@@ -2114,6 +2114,10 @@ pub struct AudioConfig {
     /// device, 50-1000: how long the machine may fall behind real time
     /// before the sound stops. The default is `audio::DEFAULT_LIVE_LEAD_MS`.
     pub live_lead_ms: u32,
+    /// ASIO device buffer in frames; 0 keeps the driver's own setting.
+    pub asio_buffer_frames: u32,
+    /// ASIO sample rate in Hz; 0 keeps the driver's own setting.
+    pub asio_sample_rate: u32,
 }
 
 impl Default for AudioConfig {
@@ -2129,6 +2133,8 @@ impl Default for AudioConfig {
             filter: AudioFilterMode::Auto,
             stem_granularity: None,
             live_lead_ms: crate::audio::DEFAULT_LIVE_LEAD_MS,
+            asio_buffer_frames: 0,
+            asio_sample_rate: 0,
         }
     }
 }
@@ -3004,7 +3010,7 @@ impl Default for Config {
                 power_on: true,
                 auto_launch: false,
                 pacing_budget: PacingBudget::Cycles,
-                realtime_priority: false,
+                realtime_priority: true,
                 warp_speed: WarpSpeed::default(),
                 warp_input_yield: true,
                 warp_boot: false,
@@ -3015,7 +3021,7 @@ impl Default for Config {
                 rewind: false,
                 rewind_budget_mb: REWIND_DEFAULT_BUDGET_MB,
                 rewind_interval_frames: REWIND_DEFAULT_INTERVAL_FRAMES,
-                run_ahead_frames: 0,
+                run_ahead_frames: 1,
             },
             chip_ram_bytes: 512 * 1024,
             fast_ram_bytes: 0,
@@ -3102,7 +3108,7 @@ impl Default for Config {
             frame_lock: false,
             hidpi_texture: true,
             tint: Tint::None,
-            menu_scale: MenuScale::Normal,
+            menu_scale: MenuScale::Large,
             window_scale: 1.0,
             window_title: None,
             full_screen: false,

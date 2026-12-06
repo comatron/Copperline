@@ -38,6 +38,9 @@ impl App {
     /// last-applied) machine so it reflects the current settings.
     pub fn open_launcher(&mut self) {
         self.ui.menu_open = false;
+        // Silence the live output before the screen's setup work stalls this
+        // thread, so the stall is not heard as a dropout.
+        self.suspend_live_audio_for_host_io();
         let mut state = match crate::video::launcher::MachineSetup::from_raw(&self.machine_config) {
             Ok(setup) => LauncherState::new(setup),
             Err(error) => {

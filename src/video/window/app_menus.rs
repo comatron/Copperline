@@ -125,6 +125,8 @@ impl App {
             perf_overlay: self.perf_overlay,
             vsync: self.vsync,
             frame_lock: self.frame_lock.enabled,
+            asio_buffer: crate::audio::asio_buffer_frames(),
+            asio_rate: crate::audio::asio_sample_rate(),
             auto_tune: self.auto_tune.is_some(),
             warp: !self.emu.paced(),
             warp_speed: self.warp_speed,
@@ -324,6 +326,16 @@ impl App {
                     }
                 }
                 self.show_osd(format!("Audio output: {}", self.audio_output.label()));
+            }
+            A::SetAsioBuffer(frames) => {
+                crate::audio::set_asio_buffer_frames(frames);
+                self.reopen_audio_output();
+                self.persist_settings();
+            }
+            A::SetAsioRate(hz) => {
+                crate::audio::set_asio_sample_rate(hz);
+                self.reopen_audio_output();
+                self.persist_settings();
             }
             A::SetAudioFilter(mode) => {
                 self.emu.bus_mut().paula.set_led_filter_mode(mode);

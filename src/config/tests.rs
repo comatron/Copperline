@@ -1817,7 +1817,7 @@ fn display_shader_strength_parses_and_rejects_out_of_range() -> Result<()> {
 
 #[test]
 fn display_menu_scale_parses_and_defaults_to_1x() -> Result<()> {
-    assert_eq!(parse_config("")?.menu_scale, MenuScale::Normal);
+    assert_eq!(parse_config("")?.menu_scale, MenuScale::Large);
     let cfg = parse_config(
         r#"
             [display]
@@ -6603,7 +6603,7 @@ fn toml_path(path: &Path) -> String {
 
 #[test]
 fn emulation_run_ahead_frames_parses_and_rejects_out_of_range() -> Result<()> {
-    assert_eq!(parse_config("")?.emulation.run_ahead_frames, 0);
+    assert_eq!(parse_config("")?.emulation.run_ahead_frames, 1);
     let cfg = parse_config(
         r#"
             [emulation]

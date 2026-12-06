@@ -7425,6 +7425,8 @@ impl ApplicationHandler for App {
         let mut runahead_presented = false;
         // What this pass spends emulating and rendering, for the auto-tune.
         let work_started = Instant::now();
+        // Set where a run-ahead burst ends, before its pacing sleep.
+        let mut pass_work: Option<std::time::Duration> = None;
         // Run one scheduler quantum. Rebuild the host framebuffer only
         // when Agnus has crossed into a new frame; the expensive renderer
         // reconstructs a completed hardware frame, not an instruction slice.
@@ -7573,6 +7575,8 @@ impl ApplicationHandler for App {
                     );
                     // Include snapshot, render, and restore cost in the same
                     // display-period budget by pacing last against the anchor.
+                    // The pacing sleep below is idle time, not work.
+                    pass_work = Some(work_started.elapsed());
                     if let Some(anchor_end) = anchor_end_seconds {
                         self.emu.pace_runahead_burst(anchor_end);
                     }
@@ -7635,7 +7639,7 @@ impl ApplicationHandler for App {
         // emulator is not advancing, so there is no new frame to show.
         let rendered =
             self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
-        self.tick_auto_tune(running, work_started.elapsed());
+        self.tick_auto_tune(running, pass_work.unwrap_or_else(|| work_started.elapsed()));
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
         self.poll_clip_save();
@@ -8174,6 +8178,8 @@ impl App {
         raw.emulation.run_ahead_frames = Some(self.run_ahead_frames);
         raw.display.frame_lock = Some(self.frame_lock.enabled);
         raw.audio.live_lead_ms = self.tuned_lead_ms;
+        raw.audio.asio_buffer_frames = Some(crate::audio::asio_buffer_frames());
+        raw.audio.asio_sample_rate = Some(crate::audio::asio_sample_rate());
         raw.emulation.warp_speed = Some(self.warp_speed.label().to_ascii_lowercase());
         raw.emulation.warp_input_yield = Some(self.warp_yields_to_input);
         raw.floppy.speed = Some(bus.floppy.speed_percent());
