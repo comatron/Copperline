@@ -412,14 +412,72 @@ pub fn open_output_sink(
 #[cfg(feature = "frontend")]
 pub fn list_output_devices() -> Vec<String> {
     quiet_alsa_probe_logging();
-    cpal::default_host()
+    let mut names: Vec<String> = cpal::default_host()
         .output_devices()
         .map(|devs| {
             devs.filter_map(|d| device_name(&d))
                 .filter(|name| !is_alsa_plugin_variant(name))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(host) = asio_host() {
+        if let Ok(drivers) = host.output_devices() {
+            names.extend(
+                drivers
+                    .filter_map(|d| device_name(&d))
+                    .map(|name| format!("{ASIO_PREFIX}{name}")),
+            );
+        }
+    }
+    names
+}
+
+/// Marks an output-device selection that goes through ASIO.
+#[cfg(feature = "frontend")]
+const ASIO_PREFIX: &str = "ASIO: ";
+
+/// Split an ASIO selection (`asio`, or `ASIO: part of a driver name`) into the
+/// driver to look for; `None` for a selection that does not ask for ASIO.
+#[cfg(feature = "frontend")]
+fn asio_selection(want: &str) -> Option<Option<&str>> {
+    let want = want.trim();
+    if want.eq_ignore_ascii_case("asio") {
+        return Some(None);
+    }
+    let (head, rest) = want.split_at_checked(5)?;
+    head.eq_ignore_ascii_case("asio:").then(|| {
+        let rest = rest.trim();
+        (!rest.is_empty()).then_some(rest)
+    })
+}
+
+/// The ASIO host, in a Windows build with the `asio` feature and a driver
+/// installed.
+#[cfg(all(feature = "frontend", feature = "asio", target_os = "windows"))]
+fn asio_host() -> Option<cpal::Host> {
+    cpal::host_from_id(cpal::HostId::Asio).ok()
+}
+
+#[cfg(all(
+    feature = "frontend",
+    not(all(feature = "asio", target_os = "windows"))
+))]
+fn asio_host() -> Option<cpal::Host> {
+    None
+}
+
+/// The host and device a selection names. An ASIO selection this build or
+/// system cannot serve is an error, so the caller falls back to the default
+/// output.
+#[cfg(feature = "frontend")]
+fn select_output(want: Option<&str>) -> Result<(cpal::Device, bool)> {
+    if let Some(driver) = want.and_then(asio_selection) {
+        let host = asio_host().ok_or_else(|| {
+            anyhow!("ASIO needs the Windows build with ASIO support and an installed driver")
+        })?;
+        return Ok((select_output_device(&host, driver)?, true));
+    }
+    Ok((select_output_device(&cpal::default_host(), want)?, false))
 }
 
 /// The device's human-readable name, if the host can describe it.
@@ -484,10 +542,18 @@ impl CpalSink {
     /// [`crate::priority`]); the flag is resolved by the caller from config and
     /// the `COPPERLINE_REALTIME_PRIORITY` env var.
     pub fn new(realtime_priority: bool, output_device: Option<&str>) -> Result<Self> {
-        Self::open(realtime_priority, output_device, true).or_else(|e| {
-            log::warn!("audio: small device buffer refused ({e:#}); using the default");
-            Self::open(realtime_priority, output_device, false)
-        })
+        Self::open(realtime_priority, output_device, true)
+            .or_else(|e| {
+                log::warn!("audio: small device buffer refused ({e:#}); using the default");
+                Self::open(realtime_priority, output_device, false)
+            })
+            .or_else(|e| {
+                if output_device.and_then(asio_selection).is_none() {
+                    return Err(e);
+                }
+                log::warn!("audio: ASIO output failed ({e:#}); using the system default");
+                Self::open(realtime_priority, None, false)
+            })
     }
 
     fn open(
@@ -496,8 +562,7 @@ impl CpalSink {
         small_buffer: bool,
     ) -> Result<Self> {
         quiet_alsa_probe_logging();
-        let host = cpal::default_host();
-        let device = select_output_device(&host, output_device)?;
+        let (device, asio) = select_output(output_device)?;
         let supported = device
             .default_output_config()
             .map_err(|e| anyhow!("query default output config: {e}"))?;
@@ -511,8 +576,9 @@ impl CpalSink {
         let config = cpal::StreamConfig {
             channels,
             sample_rate: supported.sample_rate(),
+            // An ASIO driver's buffer is the one set in its control panel.
             buffer_size: low_latency_buffer_size(
-                small_buffer && cfg!(target_os = "macos"),
+                small_buffer && !asio && cfg!(target_os = "macos"),
                 *supported.buffer_size(),
             ),
         };
@@ -560,96 +626,97 @@ impl CpalSink {
         let locked_level = (target_frames + MIX_SAMPLE_RATE as usize / 120) as f64;
         let mut smoothed_level = locked_level;
 
-        let stream = device
-            .build_output_stream(
-                config,
-                move |data: &mut [f32], _info: &cpal::OutputCallbackInfo| {
-                    // Runs on the cpal-owned audio thread. Latched internally,
-                    // so only the first callback does the scheduling syscall.
-                    if realtime_priority {
-                        crate::priority::promote_audio_thread_once();
+        let fill = move |data: &mut [f32]| {
+            // Runs on the cpal-owned audio thread. Latched internally,
+            // so only the first callback does the scheduling syscall.
+            if realtime_priority {
+                crate::priority::promote_audio_thread_once();
+            }
+            let chans = channels as usize;
+            if profile_enabled {
+                let frames = data.len() / chans;
+                profile_callbacks_for_cb.fetch_add(1, Ordering::Relaxed);
+                profile_callback_frames_for_cb.fetch_add(frames as u64, Ordering::Relaxed);
+                profile_callback_device_cck_for_cb.fetch_add(
+                    callback_device_cck(frames, output_sample_rate),
+                    Ordering::Relaxed,
+                );
+            }
+            if clear_buffer_for_cb.swap(false, Ordering::Relaxed) {
+                consumer.clear();
+                resampler.reset();
+            }
+            let requested_drop = drop_old_frames_for_cb.swap(0, Ordering::Relaxed);
+            if requested_drop != 0 {
+                let skipped = consumer.skip(requested_drop);
+                if skipped != 0 {
+                    dropped_old_frames_for_cb.fetch_add(skipped as u64, Ordering::Relaxed);
+                    total_dropped_old_frames_for_cb.fetch_add(skipped as u64, Ordering::Relaxed);
+                    resampler.reset();
+                }
+            }
+            if live_output_suspended_for_cb.load(Ordering::Relaxed) {
+                resampler.reset();
+                for sample in data {
+                    *sample = 0.0;
+                }
+                return;
+            }
+            let speed = f64::from_bits(live_rate_for_cb.load(Ordering::Relaxed));
+            if speed == 1.0 {
+                smoothed_level = locked_level;
+                resampler.ratio = 1.0;
+            } else {
+                // About a second of smoothing.
+                let weight = ((data.len() / chans) as f64 / f64::from(output_sample_rate)).min(1.0);
+                smoothed_level += (consumer.occupied_len() as f64 - smoothed_level) * weight;
+                resampler.ratio = locked_resample_ratio(speed, smoothed_level, locked_level);
+            }
+            for frame in data.chunks_mut(chans) {
+                let (l, r) = next_live_audio_output_frame(
+                    &mut resampler,
+                    &mut consumer,
+                    &underruns_for_cb,
+                    &total_underruns_for_cb,
+                    &playback_started_for_cb,
+                );
+                if chans == 1 {
+                    frame[0] = 0.5 * (l + r);
+                } else {
+                    frame[0] = l;
+                    frame[1] = r;
+                    for extra in &mut frame[2..] {
+                        *extra = 0.0;
                     }
-                    let chans = channels as usize;
-                    if profile_enabled {
-                        let frames = data.len() / chans;
-                        profile_callbacks_for_cb.fetch_add(1, Ordering::Relaxed);
-                        profile_callback_frames_for_cb.fetch_add(frames as u64, Ordering::Relaxed);
-                        profile_callback_device_cck_for_cb.fetch_add(
-                            callback_device_cck(frames, output_sample_rate),
-                            Ordering::Relaxed,
-                        );
-                    }
-                    if clear_buffer_for_cb.swap(false, Ordering::Relaxed) {
-                        consumer.clear();
-                        resampler.reset();
-                    }
-                    let requested_drop = drop_old_frames_for_cb.swap(0, Ordering::Relaxed);
-                    if requested_drop != 0 {
-                        let skipped = consumer.skip(requested_drop);
-                        if skipped != 0 {
-                            dropped_old_frames_for_cb.fetch_add(skipped as u64, Ordering::Relaxed);
-                            total_dropped_old_frames_for_cb
-                                .fetch_add(skipped as u64, Ordering::Relaxed);
-                            resampler.reset();
-                        }
-                    }
-                    if live_output_suspended_for_cb.load(Ordering::Relaxed) {
-                        resampler.reset();
-                        for sample in data {
-                            *sample = 0.0;
-                        }
-                        return;
-                    }
-                    let speed = f64::from_bits(live_rate_for_cb.load(Ordering::Relaxed));
-                    if speed == 1.0 {
-                        smoothed_level = locked_level;
-                        resampler.ratio = 1.0;
-                    } else {
-                        // About a second of smoothing.
-                        let weight =
-                            ((data.len() / chans) as f64 / f64::from(output_sample_rate)).min(1.0);
-                        smoothed_level +=
-                            (consumer.occupied_len() as f64 - smoothed_level) * weight;
-                        resampler.ratio =
-                            locked_resample_ratio(speed, smoothed_level, locked_level);
-                    }
-                    for frame in data.chunks_mut(chans) {
-                        let (l, r) = next_live_audio_output_frame(
-                            &mut resampler,
-                            &mut consumer,
-                            &underruns_for_cb,
-                            &total_underruns_for_cb,
-                            &playback_started_for_cb,
-                        );
-                        if chans == 1 {
-                            frame[0] = 0.5 * (l + r);
-                        } else {
-                            frame[0] = l;
-                            frame[1] = r;
-                            for extra in &mut frame[2..] {
-                                *extra = 0.0;
-                            }
-                        }
-                    }
-                    fx::mix(data, chans, output_sample_rate);
-                },
-                move |err| {
-                    log::warn!("cpal stream error: {err}");
-                    // A vanished device (unplugged, or the default switched away)
-                    // cannot recover on its own; flag it so the host reopens on
-                    // the current default output. StreamInvalidated is cpal's
-                    // "must be rebuilt" signal; DeviceChanged means the stream
-                    // was rerouted and keeps running, so it stays out.
-                    if matches!(
-                        err.kind(),
-                        cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
-                    ) {
-                        device_lost_for_cb.store(true, Ordering::Relaxed);
-                    }
-                },
-                None,
-            )
-            .map_err(|e| anyhow!("build_output_stream: {e}"))?;
+                }
+            }
+            fx::mix(data, chans, output_sample_rate);
+        };
+        let on_error = move |err: cpal::Error| {
+            log::warn!("cpal stream error: {err}");
+            // A vanished device (unplugged, or the default switched away)
+            // cannot recover on its own; flag it so the host reopens on
+            // the current default output. StreamInvalidated is cpal's
+            // "must be rebuilt" signal; DeviceChanged means the stream
+            // was rerouted and keeps running, so it stays out.
+            if matches!(
+                err.kind(),
+                cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated
+            ) {
+                device_lost_for_cb.store(true, Ordering::Relaxed);
+            }
+        };
+        // WASAPI shared mode and Core Audio take f32; ASIO drivers usually
+        // want integers.
+        let format = supported.sample_format();
+        let stream = match format {
+            cpal::SampleFormat::I16 => build_stream::<i16>(&device, config, fill, on_error),
+            cpal::SampleFormat::I24 => build_stream::<cpal::I24>(&device, config, fill, on_error),
+            cpal::SampleFormat::I32 => build_stream::<i32>(&device, config, fill, on_error),
+            cpal::SampleFormat::F64 => build_stream::<f64>(&device, config, fill, on_error),
+            _ => build_stream::<f32>(&device, config, fill, on_error),
+        }
+        .map_err(|e| anyhow!("build_output_stream ({format}): {e}"))?;
         stream.play().map_err(|e| anyhow!("stream play: {e}"))?;
         fx::set_live(true);
 
@@ -687,6 +754,33 @@ impl CpalSink {
             stale_threshold_frames,
         })
     }
+}
+
+/// An output stream of the device's own sample type, filled as `f32`.
+#[cfg(feature = "frontend")]
+fn build_stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut fill: impl FnMut(&mut [f32]) + Send + 'static,
+    on_error: impl FnMut(cpal::Error) + Send + 'static,
+) -> std::result::Result<cpal::Stream, cpal::Error>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    // Grows once to the callback's size, then is reused.
+    let mut mixed: Vec<f32> = Vec::with_capacity(8192);
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _info: &cpal::OutputCallbackInfo| {
+            mixed.resize(data.len(), 0.0);
+            fill(&mut mixed);
+            for (out, sample) in data.iter_mut().zip(&mixed) {
+                *out = T::from_sample(sample.clamp(-1.0, 1.0));
+            }
+        },
+        on_error,
+        None,
+    )
 }
 
 #[cfg(feature = "frontend")]
@@ -1216,6 +1310,18 @@ mod tests {
         assert!(ratio(1.0029, 1600.0, 2000.0) < 1.0029);
         assert!(ratio(1.0, 20_000.0, 2000.0) <= 1.004);
         assert!(ratio(1.0, 0.0, 2000.0) >= 0.996);
+    }
+
+    #[test]
+    fn asio_selections_are_told_apart_from_device_names() {
+        let split = super::asio_selection;
+        assert_eq!(split("asio"), Some(None));
+        assert_eq!(split("ASIO:"), Some(None));
+        assert_eq!(split("ASIO: Focusrite USB"), Some(Some("Focusrite USB")));
+        assert_eq!(split("asio:rme"), Some(Some("rme")));
+        assert_eq!(split("Speakers"), None);
+        assert_eq!(split("ASIO4ALL"), None);
+        assert_eq!(split("Üü"), None);
     }
 
     #[test]

@@ -2047,6 +2047,18 @@ not change the emulated audio and are not stored in save states. The matching
 CLI flags are `--audio-device`, `--audio-channel-mode`, and
 `--audio-stereo-separation`; `--list-audio-devices` prints the device names.
 
+On Windows, a build with the `asio` cargo feature (`cargo build --release
+--features asio`) can also play through an ASIO driver, bypassing the Windows
+mixer. The drivers appear in the device list as `ASIO: <driver name>`;
+`output_device = "asio"` takes the first one, and `"ASIO: focusrite"` the
+first whose name contains the rest. The buffer size is the one set in the
+driver's own control panel, so choose a small one there, and then lower
+`live_lead_ms` as far as the sound stays clean. A driver that cannot be opened
+(or a build without ASIO) falls back to the system default output. Building
+needs LLVM's `libclang`; the ASIO SDK, used under its GPLv3 option, is
+downloaded during the build unless `CPAL_ASIO_DIR` points at a copy. ASIO is a
+trademark of Steinberg Media Technologies GmbH.
+
 `audio_filter` (also accepted as `filter`) controls Paula's analogue
 low-pass filter, the one a post-A1000 Amiga switches with the same CIA-A
 line that drives the power LED. `"auto"` (the default) lets the guest engage

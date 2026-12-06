@@ -7334,8 +7334,11 @@ impl ApplicationHandler for App {
             }
             let now = crate::timebase::Instant::now();
             let plan = self.frame_lock.schedule.plan(now, timing, cadence);
-            if plan.start.saturating_duration_since(now) > FRAME_WAIT_NAP * 2 {
-                std::thread::sleep(FRAME_WAIT_NAP);
+            // Block for no longer than the last millisecond, so keys arriving
+            // meanwhile are still delivered ahead of this frame.
+            let wait = plan.start.saturating_duration_since(now);
+            if wait > FRAME_WAIT_NAP {
+                std::thread::sleep((wait - FRAME_WAIT_NAP / 2).min(FRAME_WAIT_NAP));
                 return;
             }
             frame_lock::wait_until(plan.start);

@@ -42,11 +42,16 @@ exclude = [
     "crates/hostsocket-plugin",
     "crates/zz9k-plugin",
     "fuzz",
+    "vendor/gilrs-core",
     "target",
     "tools/bezel-preview",
 ]
 
 [features]
+# Windows only: play through an ASIO driver (`[audio] output_device = "asio"`
+# or "ASIO: name"). Building it needs LLVM's libclang; the ASIO SDK (GPLv3
+# option) is fetched by asio-sys unless CPAL_ASIO_DIR names a copy.
+asio = ["frontend", "cpal/asio"]
 default = [
     "midi",
     "frontend",
@@ -544,6 +549,9 @@ wat = "1"
 socket2 = "0.6"
 
 [patch.crates-io]
+# gilrs-core 0.6.8 with one change: the Windows gamepad thread reads every
+# 1 ms instead of every 8 (WGI) or 10 (XInput). See vendor/gilrs-core.
+gilrs-core = { path = "vendor/gilrs-core" }
 # pixels from CopperlineHQ's fork, branch wgpu-30: upstream c681486 plus a
 # port to wgpu 30. Two things are not in any pixels release yet:
 # - The bounded surface-acquire retry (parasyte/pixels#462). pixels 0.17.2's

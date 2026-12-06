@@ -966,7 +966,8 @@ floppy_sounds_volume = 100
 
 # Host audio output device, matched by a case-insensitive substring against
 # the names `--list-audio-devices` prints (also set with `--audio-device`).
-# Commented out / omitted uses the system default output.
+# Commented out / omitted uses the system default output. A Windows build with
+# the "asio" cargo feature also takes "asio" or "ASIO: part of a driver name".
 # output_device = "External Headphones"
 
 # Whether live audio output is produced at all. Set false for no sound (the

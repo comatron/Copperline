@@ -1,0 +1,48 @@
+name: Low-latency Windows test build
+
+# Fork-only: a portable x86-64 Windows zip of the low-latency branch, with
+# ASIO support. Plain release build (no profile-guided optimisation).
+on:
+  push:
+    branches: [low-latency]
+    paths:
+      - "src/**"
+      - "vendor/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "packaging/windows/**"
+      - ".github/workflows/lowlatency-windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: lowlatency-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows zip with ASIO (x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lowlatency-windows-x64
+      - name: Build zip
+        shell: pwsh
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        run: packaging/windows/build-zip.ps1 -Features asio
+      - uses: actions/upload-artifact@v7
+        with:
+          name: copperline-lowlatency-windows-x64
+          path: Copperline-*-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14

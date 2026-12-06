@@ -1844,6 +1844,11 @@ Mapping...** item (see [](#input-mapping)). A held fire button can also be
 turned into a pulse train with the **Autofire** item or `[input]
 autofire_hz`.
 
+Live controllers are read as the host reports them. macOS and Linux deliver
+changes as events; on Windows the controller interface has to be asked, and
+Copperline asks every millisecond. How often the controller itself reports over
+USB or Bluetooth is up to the device and its driver.
+
 (gamepad-calibration)=
 ## Gamepad calibration
 

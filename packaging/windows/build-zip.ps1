@@ -24,7 +24,9 @@
 #      self-describing.
 param(
     [string]$Target = "x86_64-pc-windows-msvc",
-    [switch]$Pgo
+    [switch]$Pgo,
+    # Extra cargo features, e.g. "asio" (not applied to a -Pgo build).
+    [string]$Features = ""
 )
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -85,7 +87,9 @@ if ($Pgo) {
     if ($LASTEXITCODE -ne 0) { throw "tools/pgo-build.sh failed" }
 } else {
     Write-Host "==> Building release binary ($target)"
-    cargo build --release --locked --target $target
+    $extra = @()
+    if ($Features) { $extra = @("--features", $Features) }
+    cargo build --release --locked --target $target @extra
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 }
 
