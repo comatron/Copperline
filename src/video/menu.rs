@@ -61,6 +61,7 @@ pub enum MenuAction {
     TogglePerfOverlay,
     ToggleVsync,
     ToggleFrameLock,
+    ToggleAutoTune,
 
     // Media.
     /// Pick a hard-disk image and push it into the PCMCIA slot as a CF
@@ -498,6 +499,8 @@ pub struct MenuState<'a> {
     pub perf_overlay: bool,
     pub vsync: bool,
     pub frame_lock: bool,
+    /// Whether a latency auto-tune is running.
+    pub auto_tune: bool,
     pub warp: bool,
     pub warp_speed: WarpSpeed,
     /// Warp yields to real-time pacing for live input
@@ -1265,6 +1268,7 @@ fn emulation_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Floppy Speed", speeds).available(s.floppy_speed_applies),
         MenuRow::toggle("Rewind", MenuAction::ToggleRewind, s.rewind),
         MenuRow::submenu("Run Ahead", run_ahead_rows(s)),
+        MenuRow::toggle("Latency Auto-Tune", MenuAction::ToggleAutoTune, s.auto_tune),
     ]
 }
 
@@ -1576,6 +1580,7 @@ mod tests {
             perf_overlay: false,
             vsync: true,
             frame_lock: false,
+            auto_tune: false,
             warp: false,
             warp_speed: WarpSpeed::Max,
             warp_input_yield: true,

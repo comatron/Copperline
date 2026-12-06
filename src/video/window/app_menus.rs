@@ -125,6 +125,7 @@ impl App {
             perf_overlay: self.perf_overlay,
             vsync: self.vsync,
             frame_lock: self.frame_lock.enabled,
+            auto_tune: self.auto_tune.is_some(),
             warp: !self.emu.paced(),
             warp_speed: self.warp_speed,
             warp_input_yield: self.warp_yields_to_input,
@@ -343,6 +344,7 @@ impl App {
                 });
             }
             A::ToggleFrameLock => self.toggle_frame_lock(),
+            A::ToggleAutoTune => self.toggle_auto_tune(),
             A::StepTvCentre(dh, dv) => self.step_tv_centre(dh, dv),
             A::ResetTvCentre => {
                 self.tv_centre = crate::config::TvCentre::default();

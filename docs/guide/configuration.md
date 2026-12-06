@@ -2056,7 +2056,8 @@ driver's own control panel, so choose a small one there, and then lower
 `live_lead_ms` as far as the sound stays clean. A driver that cannot be opened
 (or a build without ASIO) falls back to the system default output. Building
 needs LLVM's `libclang`; the ASIO SDK, used under its GPLv3 option, is
-downloaded during the build unless `CPAL_ASIO_DIR` points at a copy. ASIO is a
+downloaded during the build unless `CPAL_ASIO_DIR` points at an unpacked copy
+(use that if the automatic download fails to unpack). ASIO is a
 trademark of Steinberg Media Technologies GmbH.
 
 `audio_filter` (also accepted as `filter`) controls Paula's analogue
@@ -2086,7 +2087,8 @@ It has no effect without `--audio-stems DIR` on the command line.
 
 `live_lead_ms` is how much sound the live output keeps queued ahead of the
 host's audio device, 20 to 1000 milliseconds (default 40 in this
-low-latency build, 150 upstream). The real-time
+low-latency build, 150 upstream; the menu's
+[Latency Auto-Tune](ui.md) measures and saves it). The real-time
 pacer runs the machine that far ahead of the wall clock, playback starts
 once that much is queued, and the sound stops when the queue runs dry
 until it holds that much again, so the lead is how long the machine may

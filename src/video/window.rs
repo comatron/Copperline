@@ -1834,6 +1834,10 @@ pub struct App {
     vsync: bool,
     /// Frame timing against the display's refresh (`[display] frame_lock`).
     frame_lock: frame_lock::FrameLock,
+    /// A latency auto-tune in progress.
+    auto_tune: Option<auto_tune::AutoTune>,
+    /// The live audio lead an auto-tune settled on, to be kept.
+    tuned_lead_ms: Option<u32>,
     /// The overlay's formatted lines and sampling baseline.
     perf: PerfOverlay,
     /// Screen tint in effect ([display] tint). Presentation only, applied
@@ -3577,6 +3581,8 @@ impl App {
             bezel_stickers_path: bezel_stickers,
             perf_overlay,
             vsync,
+            auto_tune: None,
+            tuned_lead_ms: None,
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(false),
             ),
@@ -7417,6 +7423,8 @@ impl ApplicationHandler for App {
         // case or it would immediately replace the future image with the
         // rewound anchor.
         let mut runahead_presented = false;
+        // What this pass spends emulating and rendering, for the auto-tune.
+        let work_started = Instant::now();
         // Run one scheduler quantum. Rebuild the host framebuffer only
         // when Agnus has crossed into a new frame; the expensive renderer
         // reconstructs a completed hardware frame, not an instruction slice.
@@ -7627,6 +7635,7 @@ impl ApplicationHandler for App {
         // emulator is not advancing, so there is no new frame to show.
         let rendered =
             self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
+        self.tick_auto_tune(running, work_started.elapsed());
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
         self.poll_clip_save();
@@ -8163,6 +8172,8 @@ impl App {
         let bus = self.emu.bus();
         raw.emulation.rewind = Some(self.rewind_armed);
         raw.emulation.run_ahead_frames = Some(self.run_ahead_frames);
+        raw.display.frame_lock = Some(self.frame_lock.enabled);
+        raw.audio.live_lead_ms = self.tuned_lead_ms;
         raw.emulation.warp_speed = Some(self.warp_speed.label().to_ascii_lowercase());
         raw.emulation.warp_input_yield = Some(self.warp_yields_to_input);
         raw.floppy.speed = Some(bus.floppy.speed_percent());
@@ -9063,8 +9074,10 @@ use app_media::DropTarget;
 use app_nav::{cycle_hold_delay, PadNav};
 use native_dialog::{PickDir, PickRequest};
 mod adapter;
+mod app_auto_tune;
 mod app_panels;
 mod app_session;
+mod auto_tune;
 mod bezel;
 mod card_monitors;
 mod console;

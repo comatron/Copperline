@@ -401,6 +401,7 @@ impl RawConfig {
             &overlay.emulation.warp_input_yield,
         );
         take(&mut self.floppy.speed, &overlay.floppy.speed);
+        take(&mut self.audio.live_lead_ms, &overlay.audio.live_lead_ms);
         take(&mut self.display.status_bar, &overlay.display.status_bar);
         take(
             &mut self.display.perf_overlay,

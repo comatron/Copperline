@@ -3914,6 +3914,7 @@ fn panels_render_into_their_rects() {
         perf_overlay: false,
         vsync: true,
         frame_lock: false,
+        auto_tune: false,
         warp: false,
         warp_speed: WarpSpeed::Max,
         warp_input_yield: true,

@@ -582,12 +582,13 @@ impl App {
         &mut self,
         running: bool,
     ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
+        let bus = self.emu.bus();
+        let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
+        // Measured whether or not the lock is on: the auto-tune reads it too.
+        self.frame_lock.note_machine(frames, seconds);
         if !self.frame_lock.enabled {
             return None;
         }
-        let bus = self.emu.bus();
-        let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
-        self.frame_lock.note_machine(frames, seconds);
         if !running
             || !self.vsync
             || !self.emu.paced()

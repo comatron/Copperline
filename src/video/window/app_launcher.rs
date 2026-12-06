@@ -1848,6 +1848,8 @@ impl App {
         let sticker_error = self.reload_bezel_stickers().err();
         self.perf_overlay = crate::config::resolve_perf_overlay(cfg.perf_overlay);
         self.set_frame_lock(cfg.frame_lock);
+        self.drop_auto_tune();
+        self.tuned_lead_ms = None;
         self.perf = PerfOverlay::default();
         self.set_tint(crate::config::resolve_tint(cfg.tint));
         crate::video::set_menu_scale(cfg.menu_scale);

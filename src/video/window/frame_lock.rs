@@ -439,6 +439,11 @@ impl FrameLock {
         self.seen = Some((frames, seconds));
     }
 
+    /// The machine's frame length as last measured; 60 Hz until known.
+    pub fn frame_length(&self) -> Duration {
+        Duration::from_secs_f64(self.frame_seconds.unwrap_or(1.0 / 60.0))
+    }
+
     /// Where the window's display refreshes, looked up at most twice a second.
     pub fn display_stale(&self, now: Instant) -> bool {
         self.display
