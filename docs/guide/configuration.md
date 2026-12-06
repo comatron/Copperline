@@ -1369,7 +1369,7 @@ frame as late as the display allows, instead of computing it early and letting
 it wait for a refresh. It makes the display's refresh the frame clock, so it
 engages only where that can be exact: on macOS (fullscreen) or Windows (the
 compositor's refresh clock), with `vsync` on, at 100 Hz or more, with a whole number of refreshes per emulated frame within
-1 % (NTSC on 120 Hz, PAL on 100 Hz). While engaged the machine runs at the
+2 % (NTSC on 120 Hz, PAL on 100 Hz). While engaged the machine runs at the
 display's rate (NTSC at 60 fields per second, 0.3 % fast) and live audio is
 resampled to match. Warp, netplay, `[cpu] speed = "fastest"` and anything else
 that is not met releases it. The performance overlay then adds a line, `lock N

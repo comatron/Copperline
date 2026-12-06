@@ -26,7 +26,7 @@ const MISS_SLACK: Duration = Duration::from_micros(1500);
 /// Longest refresh period the measured deadline is trusted for.
 const MAX_PERIOD: Duration = Duration::from_micros(10_500);
 /// How far the emulated rate may be bent to fit the display.
-const SPEED_TOLERANCE: f64 = 0.01;
+const SPEED_TOLERANCE: f64 = 0.02;
 /// Room kept between the expected end of the work and the hand-over.
 const WORK_MARGIN: Duration = Duration::from_micros(1000);
 /// Work assumed before anything has been measured.
