@@ -3588,7 +3588,7 @@ impl App {
             tuned_lead_ms: None,
             ui_held: false,
             frame_lock: frame_lock::FrameLock::new(
-                machine_config.display.frame_lock.unwrap_or(false),
+                machine_config.display.frame_lock.unwrap_or(true),
             ),
             perf: PerfOverlay::default(),
             tint,

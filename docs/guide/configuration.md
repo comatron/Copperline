@@ -1343,7 +1343,7 @@ window_scale = 1.0    # initial window width and height multiplier, 0.5-4.0
 status_bar = true     # show the status bar at start (default true)
 track_display = "track"  # floppy counter: "track" (default) or "cylinder" (CYL.SIDE)
 vsync = true          # synchronize desktop presentation to vblank (default true)
-frame_lock = false    # time frames against the display refresh (macOS, see below)
+frame_lock = true     # time frames against the display refresh (macOS, Windows; default true, see below)
 hidpi_texture = true  # draw the presentation texture at device-pixel density (default true)
 ```
 
@@ -1367,8 +1367,8 @@ does not make those refresh rates match.
 `frame_lock` (**Video Settings -> Frame Lock**) reads input and computes each
 frame as late as the display allows, instead of computing it early and letting
 it wait for a refresh. It makes the display's refresh the frame clock, so it
-engages only where that can be exact: on macOS, in fullscreen with `vsync` on,
-at 100 Hz or more, with a whole number of refreshes per emulated frame within
+engages only where that can be exact: on macOS (fullscreen) or Windows (the
+compositor's refresh clock), with `vsync` on, at 100 Hz or more, with a whole number of refreshes per emulated frame within
 1 % (NTSC on 120 Hz, PAL on 100 Hz). While engaged the machine runs at the
 display's rate (NTSC at 60 fields per second, 0.3 % fast) and live audio is
 resampled to match. Warp, netplay, `[cpu] speed = "fastest"` and anything else

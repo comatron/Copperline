@@ -428,8 +428,8 @@ pub struct Config {
     /// Enabled by default; independent of the emulator's real-time pacing.
     pub vsync: bool,
     /// Time each frame against the display's refresh so input is sampled as
-    /// late as possible (`[display] frame_lock`, default false). Engages on
-    /// macOS in fullscreen with vsync at 100 Hz or more.
+    /// late as possible (`[display] frame_lock`, default true). Engages on
+    /// macOS (fullscreen) and Windows with vsync at 100 Hz or more.
     pub frame_lock: bool,
     /// Draw the window's presentation texture at the display's
     /// device-pixel density (`[display] hidpi_texture`, default true), so
@@ -3105,7 +3105,7 @@ impl Default for Config {
             bezel_stickers: None,
             perf_overlay: false,
             vsync: true,
-            frame_lock: false,
+            frame_lock: true,
             hidpi_texture: true,
             tint: Tint::None,
             menu_scale: MenuScale::Large,

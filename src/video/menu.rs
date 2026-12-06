@@ -967,8 +967,8 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::toggle("Performance", MenuAction::TogglePerfOverlay, s.perf_overlay),
         MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
     ];
-    // Frame Lock is only built for macOS; elsewhere it changes nothing.
-    if cfg!(target_os = "macos") {
+    // Frame Lock needs a display clock, which macOS and Windows provide.
+    if cfg!(any(target_os = "macos", windows)) {
         rows.push(MenuRow::toggle(
             "Frame Lock",
             MenuAction::ToggleFrameLock,

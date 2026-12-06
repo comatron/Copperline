@@ -372,7 +372,82 @@ mod clock {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+mod clock {
+    //! The refresh grid from the desktop compositor's timing info
+    //! (`DwmGetCompositionTimingInfo`): the last vertical blank and the
+    //! refresh period, both in performance-counter ticks.
+
+    use super::DisplayTiming;
+    use crate::timebase::{Duration, Instant};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
+    use windows_sys::Win32::System::Performance::{
+        QueryPerformanceCounter, QueryPerformanceFrequency,
+    };
+
+    pub(in super::super) struct DisplayClock {
+        display: u32,
+        frequency: u64,
+    }
+
+    impl DisplayClock {
+        pub fn new(display: u32) -> Option<Self> {
+            let mut frequency = 0i64;
+            // SAFETY: plain out-parameter call.
+            if unsafe { QueryPerformanceFrequency(&mut frequency) } == 0 || frequency <= 0 {
+                return None;
+            }
+            let clock = Self {
+                display,
+                frequency: frequency as u64,
+            };
+            clock.timing()?;
+            Some(clock)
+        }
+
+        pub fn display(&self) -> u32 {
+            self.display
+        }
+
+        pub fn timing(&self) -> Option<DisplayTiming> {
+            // SAFETY: an all-zero DWM_TIMING_INFO is a valid value to fill in.
+            let mut info: DWM_TIMING_INFO = unsafe { std::mem::zeroed() };
+            info.cbSize = std::mem::size_of::<DWM_TIMING_INFO>() as u32;
+            // A null window asks for the desktop composition's own timing.
+            // SAFETY: `info` is live and sized as `cbSize` says.
+            if unsafe { DwmGetCompositionTimingInfo(std::ptr::null_mut(), &mut info) } != 0 {
+                return None;
+            }
+            if info.qpcVBlank == 0 || info.qpcRefreshPeriod == 0 {
+                return None;
+            }
+            let mut ticks_now = 0i64;
+            // SAFETY: plain out-parameter call.
+            if unsafe { QueryPerformanceCounter(&mut ticks_now) } == 0 {
+                return None;
+            }
+            let now = Instant::now();
+            let to_duration = |ticks: u64| {
+                Duration::from_nanos(
+                    (u128::from(ticks) * 1_000_000_000 / u128::from(self.frequency)) as u64,
+                )
+            };
+            let ticks_now = ticks_now as u64;
+            let apart = to_duration(info.qpcVBlank.abs_diff(ticks_now));
+            let vsync = if info.qpcVBlank >= ticks_now {
+                now.checked_add(apart)?
+            } else {
+                now.checked_sub(apart)?
+            };
+            Some(DisplayTiming {
+                vsync,
+                period: to_duration(info.qpcRefreshPeriod),
+            })
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 mod clock {
     //! No refresh grid on this host yet, so the lock never engages.
 

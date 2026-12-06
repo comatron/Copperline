@@ -595,7 +595,9 @@ impl App {
             || !self.emu.steps_whole_frames()
             || self.netplay.is_some()
             || self.headless_capture_active()
-            || !self.window_fullscreen()
+            // The deadline was measured in fullscreen on macOS; Windows
+            // composes a window and a fullscreen one the same way.
+            || (cfg!(target_os = "macos") && !self.window_fullscreen())
         {
             return None;
         }
@@ -1623,7 +1625,13 @@ fn window_display_id(window: &Window) -> Option<u32> {
     window.current_monitor().map(|monitor| monitor.native_id())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows has one compositor clock for every display, so one id will do.
+#[cfg(windows)]
+fn window_display_id(_window: &Window) -> Option<u32> {
+    Some(0)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 fn window_display_id(_window: &Window) -> Option<u32> {
     None
 }

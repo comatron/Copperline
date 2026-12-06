@@ -455,7 +455,9 @@ libloading = { version = "0.9", optional = true }
 # check's release page to the default browser (src/update.rs).
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",
