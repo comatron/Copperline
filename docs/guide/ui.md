@@ -20,6 +20,11 @@ where some Amiga frames stay on screen for an extra refresh. VSync prevents
 tearing, but it does not make those refresh rates match or change the
 emulated machine's speed.
 
+**Video Settings -> Frame Lock** (`[display] frame_lock`, off by default) does
+bend the speed to fit: on macOS, in fullscreen with VSync on at 100 Hz or more,
+the display's refresh becomes the frame clock and input is read as late as the
+display allows. See the [configuration guide](configuration.md).
+
 On native Wayland, redraws also follow compositor frame callbacks. This
 allows the compositor to throttle a hidden window and schedule visible
 updates, including when VSync is off.
@@ -663,6 +668,8 @@ the guest. Overlay panels remain modal: their keys and clicks stay in the UI.
   but can tear. It takes effect immediately and leaves the emulation speed
   unchanged. The choice carries into **Machine Configuration...** when
   saving a config, as `[display] vsync`.
+- **Frame Lock** times frames against the display refresh (off by default,
+  macOS fullscreen at 100/120 Hz), saved as `[display] frame_lock`.
 
 ### Input Settings
 

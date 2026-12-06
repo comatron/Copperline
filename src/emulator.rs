@@ -88,6 +88,8 @@ pub struct Emulator {
     frame_aligned: bool,
     /// Emulated time a frame-aligned step still has to be paced to.
     pending_pace: Option<f64>,
+    /// The caller times frames itself (see `set_external_pacing`).
+    external_pacing: bool,
     cpu_cycles_per_instruction: f64,
     real_pacing_budget_mode: RealPacingBudgetMode,
     /// Fast batch/trace-JIT CPU execution (`[cpu] jit`). The run loop then
@@ -509,6 +511,7 @@ impl Emulator {
             runahead_speculative: false,
             frame_aligned: false,
             pending_pace: None,
+            external_pacing: false,
             cpu_cycles_per_instruction,
             real_pacing_budget_mode,
             cpu_jit: false,
@@ -1845,14 +1848,34 @@ impl Emulator {
         }
     }
 
-    fn steps_whole_frames(&self) -> bool {
+    /// Hand frame timing to the caller, which then runs the machine at
+    /// `speed` times real time (the window's frame lock follows the
+    /// display's refresh), or take it back with `None`. While handed over
+    /// nothing here waits, and live audio is resampled to match.
+    pub fn set_external_pacing(&mut self, speed: Option<f64>) {
+        self.bus_mut().set_live_audio_rate(speed.unwrap_or(1.0));
+        let on = speed.is_some();
+        if self.external_pacing == on {
+            return;
+        }
+        self.external_pacing = on;
+        self.pending_pace = None;
+        if !on {
+            // Emulated time has drifted from the old anchor by now.
+            self.reanchor_realtime_clock();
+        }
+    }
+
+    /// Whether `step_frame` runs one video frame and so can be timed by the
+    /// caller.
+    pub fn steps_whole_frames(&self) -> bool {
         self.frame_aligned && self.fastest.is_none()
     }
 
     /// Host time left before the next frame-aligned step is due; `None`
     /// when no pacing is outstanding.
     pub fn pacing_wait(&self) -> Option<Duration> {
-        if !self.paces_realtime() {
+        if !self.paces_realtime() || self.external_pacing {
             return None;
         }
         let target = realtime_device_time_target(
@@ -1866,7 +1889,7 @@ impl Emulator {
     /// Sleep out whatever is left of the outstanding pacing wait.
     pub fn pace_pending(&mut self) {
         if let Some(target) = self.pending_pace.take() {
-            if self.paces_realtime() {
+            if self.paces_realtime() && !self.external_pacing {
                 self.pace_to_emulated_target(target);
             }
         }
@@ -7447,6 +7470,20 @@ mod tests {
         emu.set_runahead_speculative(false);
         emu.step_frame().unwrap();
         assert_eq!(emu.stats.frames, committed + 1);
+    }
+
+    #[test]
+    fn external_pacing_owes_no_wait_and_reanchors_on_return() {
+        let mut emu = emulator_with_audio(Box::new(crate::audio::NullSink));
+        emu.set_paced(true);
+        emu.set_frame_aligned(true);
+        emu.set_external_pacing(Some(1.003));
+        emu.pending_pace = Some(1000.0);
+        assert!(emu.pacing_wait().is_none());
+        emu.pace_pending();
+        assert!(emu.pending_pace.is_none());
+        emu.set_external_pacing(None);
+        assert!(emu.stats.started_at.is_some());
     }
 
     #[test]

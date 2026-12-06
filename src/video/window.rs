@@ -1832,6 +1832,8 @@ pub struct App {
     perf_overlay: bool,
     /// Live desktop vsync preference, also used when recreating the surface.
     vsync: bool,
+    /// Frame timing against the display's refresh (`[display] frame_lock`).
+    frame_lock: frame_lock::FrameLock,
     /// The overlay's formatted lines and sampling baseline.
     perf: PerfOverlay,
     /// Screen tint in effect ([display] tint). Presentation only, applied
@@ -3575,6 +3577,9 @@ impl App {
             bezel_stickers_path: bezel_stickers,
             perf_overlay,
             vsync,
+            frame_lock: frame_lock::FrameLock::new(
+                machine_config.display.frame_lock.unwrap_or(false),
+            ),
             perf: PerfOverlay::default(),
             tint,
             tint_lut: tint_lut(tint),
@@ -7012,6 +7017,9 @@ impl ApplicationHandler for App {
                                     }
                                 };
                                 self.emu.note_frontend_wait(present_started.elapsed());
+                                self.frame_lock
+                                    .schedule
+                                    .presented(crate::timebase::Instant::now());
                                 if let Err(e) = &result {
                                     log_present_error(e);
                                 }
@@ -7309,6 +7317,41 @@ impl ApplicationHandler for App {
         // emulating a frame so it could be presented at once. Its wait is
         // served here, ahead of input sampling, in short naps that keep the
         // event loop delivering redraws and host input meanwhile.
+        let locked = self.frame_lock_timing(running && !calibrating);
+        self.emu
+            .set_external_pacing(locked.map(|(_, cadence)| cadence.speed));
+        if let Some((timing, cadence)) = locked {
+            // The display is the frame clock: wait for the planned start, so
+            // the input sampled below is as fresh as the deadline allows.
+            if !self.frame_lock.engaged {
+                self.frame_lock.engaged = true;
+                info!(
+                    "frame lock: engaged, {:.2} Hz display, {} refreshes per frame, speed {:.4}",
+                    1.0 / timing.period.as_secs_f64(),
+                    cadence.refreshes,
+                    cadence.speed
+                );
+            }
+            let now = crate::timebase::Instant::now();
+            let plan = self.frame_lock.schedule.plan(now, timing, cadence);
+            if plan.start.saturating_duration_since(now) > FRAME_WAIT_NAP * 2 {
+                std::thread::sleep(FRAME_WAIT_NAP);
+                return;
+            }
+            frame_lock::wait_until(plan.start);
+            self.frame_lock
+                .schedule
+                .begin(crate::timebase::Instant::now());
+            if let Some(line) = self
+                .frame_lock
+                .schedule
+                .log_line(crate::timebase::Instant::now())
+            {
+                info!("{line}");
+            }
+        } else if self.frame_lock.engaged {
+            self.frame_lock.disengage();
+        }
         if running && self.netplay.is_none() && !calibrating {
             if let Some(wait) = self.emu.pacing_wait() {
                 if wait > FRAME_WAIT_NAP {
@@ -9031,6 +9074,7 @@ mod drag_pointer;
 mod egui_debugger;
 mod egui_overlay;
 mod egui_paint;
+mod frame_lock;
 #[cfg(feature = "gdb")]
 mod gdb;
 mod host_input;

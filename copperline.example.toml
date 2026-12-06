@@ -904,6 +904,12 @@ video = "PAL"
 # status_bar = true
 # track_display = "track"
 # vsync = true
+#
+# frame_lock: time each frame against the display's refresh, so input is read
+# as late as the display allows (default false). Engages on macOS, fullscreen,
+# vsync on, at 100 Hz or more with a matching frame rate (NTSC at 120 Hz, PAL
+# at 100 Hz); the machine then runs at the display's rate (NTSC 0.3 % fast).
+# frame_lock = true
 # hidpi_texture = true
 
 # [recording] -- animated clip and video recording settings.

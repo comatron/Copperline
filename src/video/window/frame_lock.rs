@@ -1,0 +1,572 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Frame lock (`[display] frame_lock`): compute each emulated frame as late
+//! as the display allows. With display sync on, a picture handed over after a
+//! refresh's deadline waits for the next one, and one handed over long before
+//! it just sits in the queue while the input it was computed from grows old.
+//! So while the lock holds, the display's refresh is the frame clock: the
+//! emulator runs a whole number of refreshes per frame (NTSC at exactly 60 on
+//! a 120 Hz display, 0.3 % fast, with the audio resampled to match), and each
+//! frame starts only as long before its refresh as handing it over takes plus
+//! the host work to compute it.
+//!
+//! The deadline was measured with `tools/deadline-test` on macOS in
+//! fullscreen at 120 Hz: a picture needs a little over one refresh, about
+//! 10 to 11 ms, between hand-over and the screen. The lock only engages where
+//! that holds: macOS, fullscreen, display sync on, a refresh of 100 Hz or
+//! more.
+
+use crate::timebase::{Duration, Instant};
+use std::collections::VecDeque;
+
+/// Hand a frame over this long before its refresh, on top of one period.
+const HAND_OVER_SLACK: Duration = Duration::from_micros(2500);
+/// A hand-over later than this on top of one period has probably missed.
+const MISS_SLACK: Duration = Duration::from_micros(1500);
+/// Longest refresh period the measured deadline is trusted for.
+const MAX_PERIOD: Duration = Duration::from_micros(10_500);
+/// How far the emulated rate may be bent to fit the display.
+const SPEED_TOLERANCE: f64 = 0.01;
+/// Room kept between the expected end of the work and the hand-over.
+const WORK_MARGIN: Duration = Duration::from_micros(1000);
+/// Work assumed before anything has been measured.
+const INITIAL_WORK: Duration = Duration::from_millis(8);
+const MIN_BUDGET: Duration = Duration::from_millis(2);
+/// Frames of measured work the budget is taken from (two seconds at 60).
+const WORK_WINDOW: usize = 120;
+const LOG_INTERVAL: Duration = Duration::from_secs(5);
+
+/// The display's refresh grid.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DisplayTiming {
+    /// Any one refresh, past or upcoming.
+    pub vsync: Instant,
+    pub period: Duration,
+}
+
+/// How an emulated frame rate sits on a display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Cadence {
+    /// Refreshes each emulated frame stays up.
+    pub refreshes: u32,
+    /// Speed the emulator has to run at, relative to real time.
+    pub speed: f64,
+}
+
+/// The cadence for frames lasting `frame_seconds` of emulated time, or `None`
+/// when the display cannot show them evenly (PAL on 120 Hz) or its refresh is
+/// too slow for the measured deadline.
+pub(super) fn cadence(period: Duration, frame_seconds: f64) -> Option<Cadence> {
+    let period_seconds = period.as_secs_f64();
+    if period_seconds <= 0.0 || period > MAX_PERIOD || !frame_seconds.is_finite() {
+        return None;
+    }
+    let refreshes = (frame_seconds / period_seconds).round();
+    if !(1.0..=8.0).contains(&refreshes) {
+        return None;
+    }
+    let speed = frame_seconds / (refreshes * period_seconds);
+    ((speed - 1.0).abs() <= SPEED_TOLERANCE).then_some(Cadence {
+        refreshes: refreshes as u32,
+        speed,
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Plan {
+    /// When to sample input and start computing.
+    pub start: Instant,
+    /// The refresh the frame is meant for.
+    pub aim: Instant,
+    period: Duration,
+}
+
+#[derive(Default)]
+pub(super) struct FrameScheduler {
+    planned: Option<Plan>,
+    in_flight: Option<(Plan, Instant)>,
+    last_aim: Option<Instant>,
+    work: VecDeque<Duration>,
+    frames: u64,
+    late: u64,
+    /// Input sample to the aimed-at refresh, for the latest frame.
+    latest_lead: Duration,
+    logged: Option<(Instant, u64, u64)>,
+}
+
+impl FrameScheduler {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Time to set aside for computing a frame: nearly the worst of the
+    /// recent ones, so one hitch does not push every frame earlier.
+    fn budget(&self, limit: Duration) -> Duration {
+        let expected = if self.work.is_empty() {
+            INITIAL_WORK
+        } else {
+            let mut sorted: Vec<Duration> = self.work.iter().copied().collect();
+            sorted.sort_unstable();
+            sorted[(sorted.len() * 98 / 100).min(sorted.len() - 1)] + WORK_MARGIN
+        };
+        expected.clamp(MIN_BUDGET, limit.max(MIN_BUDGET))
+    }
+
+    /// The next frame's plan; the same one until [`Self::begin`] takes it.
+    pub fn plan(&mut self, now: Instant, timing: DisplayTiming, cadence: Cadence) -> Plan {
+        if let Some(plan) = self.planned {
+            return plan;
+        }
+        let period = timing.period;
+        let frame = period * cadence.refreshes;
+        let budget = self.budget(frame);
+        let lead = period + HAND_OVER_SLACK + budget;
+        let mut earliest = now + lead;
+        if let Some(last) = self.last_aim {
+            earliest = earliest.max(last + frame - period / 2);
+        }
+        // The first refresh of the grid at or after `earliest`.
+        let step = period.as_nanos().max(1);
+        let aim = if earliest >= timing.vsync {
+            let n = (earliest - timing.vsync).as_nanos().div_ceil(step);
+            timing.vsync + Duration::from_nanos((n * step) as u64)
+        } else {
+            let n = (timing.vsync - earliest).as_nanos() / step;
+            timing.vsync - Duration::from_nanos((n * step) as u64)
+        };
+        let plan = Plan {
+            start: aim - lead,
+            aim,
+            period,
+        };
+        self.planned = Some(plan);
+        plan
+    }
+
+    /// The planned frame starts now.
+    pub fn begin(&mut self, now: Instant) {
+        if let Some(plan) = self.planned.take() {
+            self.last_aim = Some(plan.aim);
+            self.in_flight = Some((plan, now));
+        }
+    }
+
+    /// The frame started last was handed to the display at `now`.
+    pub fn presented(&mut self, now: Instant) {
+        let Some((plan, started)) = self.in_flight.take() else {
+            return;
+        };
+        if self.work.len() == WORK_WINDOW {
+            self.work.pop_front();
+        }
+        self.work.push_back(now.saturating_duration_since(started));
+        self.frames += 1;
+        if now + plan.period + MISS_SLACK > plan.aim {
+            self.late += 1;
+        }
+        self.latest_lead = plan.aim.saturating_duration_since(started);
+    }
+
+    /// The performance overlay's line: input sample to refresh, and the
+    /// frames handed over too late since the lock engaged.
+    pub fn overlay_line(&self) -> Option<String> {
+        (self.frames > 0).then(|| {
+            format!(
+                "lock {:.0} ms late {}",
+                self.latest_lead.as_secs_f64() * 1000.0,
+                self.late
+            )
+        })
+    }
+
+    /// A summary every few seconds, for the log.
+    pub fn log_line(&mut self, now: Instant) -> Option<String> {
+        let Some((at, frames, late)) = self.logged else {
+            self.logged = Some((now, self.frames, self.late));
+            return None;
+        };
+        if now.saturating_duration_since(at) < LOG_INTERVAL {
+            return None;
+        }
+        self.logged = Some((now, self.frames, self.late));
+        Some(format!(
+            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms",
+            self.frames - frames,
+            self.late - late,
+            self.latest_lead.as_secs_f64() * 1000.0,
+            self.budget(Duration::from_secs(1)).as_secs_f64() * 1000.0,
+        ))
+    }
+}
+
+/// Sleep until shortly before `target`, then spin: the host's sleep is not
+/// exact enough for a deadline.
+pub(super) fn wait_until(target: Instant) {
+    const SPIN: Duration = Duration::from_micros(700);
+    if let Some(wait) = target.checked_duration_since(Instant::now()) {
+        if wait > SPIN {
+            std::thread::sleep(wait - SPIN);
+        }
+    }
+    while Instant::now() < target {
+        std::hint::spin_loop();
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod clock {
+    //! The refresh grid from a `CVDisplayLink`.
+
+    use super::DisplayTiming;
+    use crate::timebase::{Duration, Instant};
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// The leading fields of `CVTimeStamp`; only ever read through the
+    /// pointer CoreVideo passes in.
+    #[repr(C)]
+    struct TimeStamp {
+        version: u32,
+        video_time_scale: i32,
+        video_time: i64,
+        host_time: u64,
+        rate_scalar: f64,
+        video_refresh_period: i64,
+    }
+
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+
+    type Callback = unsafe extern "C" fn(
+        *mut c_void,
+        *const TimeStamp,
+        *const TimeStamp,
+        u64,
+        *mut u64,
+        *mut c_void,
+    ) -> i32;
+
+    #[link(name = "CoreVideo", kind = "framework")]
+    extern "C" {
+        fn CVDisplayLinkCreateWithCGDisplay(display: u32, link: *mut *mut c_void) -> i32;
+        fn CVDisplayLinkSetOutputCallback(
+            link: *mut c_void,
+            callback: Callback,
+            context: *mut c_void,
+        ) -> i32;
+        fn CVDisplayLinkStart(link: *mut c_void) -> i32;
+        fn CVDisplayLinkStop(link: *mut c_void) -> i32;
+        fn CVDisplayLinkRelease(link: *mut c_void);
+    }
+
+    extern "C" {
+        fn mach_absolute_time() -> u64;
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+    }
+
+    #[derive(Default)]
+    struct Shared {
+        host_time: AtomicU64,
+        period_ns: AtomicU64,
+    }
+
+    unsafe extern "C" fn output(
+        _link: *mut c_void,
+        _now: *const TimeStamp,
+        output: *const TimeStamp,
+        _flags_in: u64,
+        _flags_out: *mut u64,
+        context: *mut c_void,
+    ) -> i32 {
+        // SAFETY: CoreVideo passes a valid stamp, and `context` is the
+        // `Shared` that `DisplayClock` keeps alive until the link has stopped.
+        let (stamp, shared) = unsafe { (&*output, &*(context as *const Shared)) };
+        if stamp.video_time_scale > 0 && stamp.video_refresh_period > 0 {
+            let period =
+                stamp.video_refresh_period as u128 * 1_000_000_000 / stamp.video_time_scale as u128;
+            shared.period_ns.store(period as u64, Ordering::Relaxed);
+            shared.host_time.store(stamp.host_time, Ordering::Release);
+        }
+        0
+    }
+
+    pub(in super::super) struct DisplayClock {
+        display: u32,
+        link: *mut c_void,
+        shared: Box<Shared>,
+        timebase: (u32, u32),
+    }
+
+    impl DisplayClock {
+        pub fn new(display: u32) -> Option<Self> {
+            let mut timebase = Timebase { numer: 0, denom: 0 };
+            // SAFETY: plain out-parameter call.
+            if unsafe { mach_timebase_info(&mut timebase) } != 0 || timebase.denom == 0 {
+                return None;
+            }
+            let mut link = std::ptr::null_mut();
+            // SAFETY: plain out-parameter call.
+            if unsafe { CVDisplayLinkCreateWithCGDisplay(display, &mut link) } != 0
+                || link.is_null()
+            {
+                return None;
+            }
+            let shared = Box::new(Shared::default());
+            let clock = Self {
+                display,
+                link,
+                shared,
+                timebase: (timebase.numer, timebase.denom),
+            };
+            let context = &*clock.shared as *const Shared as *mut c_void;
+            // SAFETY: `link` is live and `context` outlives it: `drop` stops
+            // the link before the box is freed.
+            let started = unsafe {
+                CVDisplayLinkSetOutputCallback(clock.link, output, context) == 0
+                    && CVDisplayLinkStart(clock.link) == 0
+            };
+            started.then_some(clock)
+        }
+
+        pub fn display(&self) -> u32 {
+            self.display
+        }
+
+        pub fn timing(&self) -> Option<DisplayTiming> {
+            let host = self.shared.host_time.load(Ordering::Acquire);
+            let period = self.shared.period_ns.load(Ordering::Relaxed);
+            if host == 0 || period == 0 {
+                return None;
+            }
+            // SAFETY: no arguments.
+            let ticks_now = unsafe { mach_absolute_time() };
+            let now = Instant::now();
+            let (numer, denom) = self.timebase;
+            let apart = Duration::from_nanos(
+                (u128::from(host.abs_diff(ticks_now)) * u128::from(numer) / u128::from(denom))
+                    as u64,
+            );
+            let vsync = if host >= ticks_now {
+                now.checked_add(apart)?
+            } else {
+                now.checked_sub(apart)?
+            };
+            Some(DisplayTiming {
+                vsync,
+                period: Duration::from_nanos(period),
+            })
+        }
+    }
+
+    impl Drop for DisplayClock {
+        fn drop(&mut self) {
+            // SAFETY: `link` came from the create call and is released once.
+            unsafe {
+                CVDisplayLinkStop(self.link);
+                CVDisplayLinkRelease(self.link);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod clock {
+    //! No refresh grid on this host yet, so the lock never engages.
+
+    use super::DisplayTiming;
+
+    pub(in super::super) struct DisplayClock;
+
+    impl DisplayClock {
+        pub fn new(_display: u32) -> Option<Self> {
+            None
+        }
+
+        pub fn display(&self) -> u32 {
+            0
+        }
+
+        pub fn timing(&self) -> Option<DisplayTiming> {
+            None
+        }
+    }
+}
+
+/// The window's frame lock: the setting, the display clock and the schedule.
+#[derive(Default)]
+pub(super) struct FrameLock {
+    pub enabled: bool,
+    clock: Option<clock::DisplayClock>,
+    /// The display the window was last found on, and when.
+    display: Option<(u32, Instant)>,
+    /// Emulated frame number and time at the previous pass.
+    seen: Option<(u64, f64)>,
+    frame_seconds: Option<f64>,
+    pub schedule: FrameScheduler,
+    pub engaged: bool,
+}
+
+impl FrameLock {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Self::default()
+        }
+    }
+
+    /// Track how long the machine's frames are, which a mode change alters.
+    pub fn note_machine(&mut self, frames: u64, seconds: f64) {
+        if let Some((last_frames, last_seconds)) = self.seen {
+            if frames == last_frames {
+                return;
+            }
+            if frames == last_frames + 1 {
+                let length = seconds - last_seconds;
+                if (0.005..0.05).contains(&length) {
+                    // Averaged: interlace alternates long and short fields.
+                    self.frame_seconds = Some(match self.frame_seconds {
+                        Some(average) if (average - length).abs() < 0.001 => {
+                            average + (length - average) / 16.0
+                        }
+                        _ => length,
+                    });
+                }
+            }
+        }
+        self.seen = Some((frames, seconds));
+    }
+
+    /// Where the window's display refreshes, looked up at most twice a second.
+    pub fn display_stale(&self, now: Instant) -> bool {
+        self.display
+            .is_none_or(|(_, at)| now.saturating_duration_since(at) > Duration::from_millis(500))
+    }
+
+    pub fn note_display(&mut self, display: u32, now: Instant) {
+        self.display = Some((display, now));
+        if self
+            .clock
+            .as_ref()
+            .is_none_or(|clock| clock.display() != display)
+        {
+            self.clock = clock::DisplayClock::new(display);
+        }
+    }
+
+    pub fn timing(&self) -> Option<(DisplayTiming, Cadence)> {
+        let timing = self.clock.as_ref()?.timing()?;
+        Some((timing, cadence(timing.period, self.frame_seconds?)?))
+    }
+
+    pub fn disengage(&mut self) {
+        if self.engaged {
+            log::info!("frame lock: released");
+        }
+        self.engaged = false;
+        self.schedule.reset();
+    }
+
+    /// Stop the display clock too, while the setting is off.
+    pub fn switch_off(&mut self) {
+        self.disengage();
+        self.clock = None;
+        self.display = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HZ120: Duration = Duration::from_nanos(8_333_333);
+    const NTSC_FRAME: f64 = 1.0 / 59.826;
+
+    #[test]
+    fn ntsc_locks_to_two_refreshes_at_120_and_pal_does_not() {
+        let ntsc = cadence(HZ120, NTSC_FRAME).unwrap();
+        assert_eq!(ntsc.refreshes, 2);
+        assert!((ntsc.speed - 1.0029).abs() < 0.0002, "{}", ntsc.speed);
+        assert!(cadence(HZ120, 1.0 / 49.92).is_none());
+        let pal = cadence(Duration::from_millis(10), 1.0 / 49.92).unwrap();
+        assert_eq!(pal.refreshes, 2);
+        // The deadline has not been measured at 60 Hz.
+        assert!(cadence(Duration::from_nanos(16_666_667), NTSC_FRAME).is_none());
+    }
+
+    #[test]
+    fn frames_are_planned_two_refreshes_apart_and_start_late() {
+        let origin = Instant::now();
+        let timing = DisplayTiming {
+            vsync: origin,
+            period: HZ120,
+        };
+        let cadence = cadence(HZ120, NTSC_FRAME).unwrap();
+        let mut schedule = FrameScheduler::default();
+        let mut now = origin + Duration::from_millis(100);
+        let mut aims = Vec::new();
+        for _ in 0..10 {
+            let plan = schedule.plan(now, timing, cadence);
+            assert!(plan.start >= now);
+            assert!(plan.aim - plan.start >= HZ120 + HAND_OVER_SLACK + MIN_BUDGET);
+            schedule.begin(plan.start);
+            now = plan.start + Duration::from_millis(3);
+            schedule.presented(now);
+            aims.push(plan.aim);
+        }
+        for pair in aims.windows(2) {
+            let apart = (pair[1] - pair[0]).as_secs_f64();
+            assert!((apart - 2.0 * HZ120.as_secs_f64()).abs() < 1e-5, "{apart}");
+        }
+        // 3 ms of work plus the margin, so input is sampled that much before
+        // the hand-over.
+        assert_eq!(schedule.budget(HZ120 * 2), Duration::from_millis(4));
+        assert_eq!(schedule.late, 0);
+    }
+
+    #[test]
+    fn a_hand_over_past_the_deadline_is_counted() {
+        let origin = Instant::now();
+        let timing = DisplayTiming {
+            vsync: origin,
+            period: HZ120,
+        };
+        let cadence = cadence(HZ120, NTSC_FRAME).unwrap();
+        let mut schedule = FrameScheduler::default();
+        let plan = schedule.plan(origin, timing, cadence);
+        schedule.begin(plan.start);
+        schedule.presented(plan.aim - Duration::from_millis(9));
+        assert_eq!(schedule.late, 1);
+        assert!(schedule.overlay_line().unwrap().ends_with("late 1"));
+    }
+
+    #[test]
+    fn a_stall_skips_refreshes_instead_of_chasing_them() {
+        let origin = Instant::now();
+        let timing = DisplayTiming {
+            vsync: origin,
+            period: HZ120,
+        };
+        let cadence = cadence(HZ120, NTSC_FRAME).unwrap();
+        let mut schedule = FrameScheduler::default();
+        let first = schedule.plan(origin, timing, cadence);
+        schedule.begin(first.start);
+        let later = origin + Duration::from_millis(500);
+        let next = schedule.plan(later, timing, cadence);
+        assert!(next.start >= later);
+        assert!(next.start - later < HZ120);
+    }
+
+    #[test]
+    fn frame_length_is_averaged_from_successive_frames() {
+        let mut lock = FrameLock::new(true);
+        let mut seconds = 0.0;
+        for frame in 0..40 {
+            lock.note_machine(frame, seconds);
+            seconds += NTSC_FRAME;
+        }
+        assert!((lock.frame_seconds.unwrap() - NTSC_FRAME).abs() < 1e-9);
+    }
+}

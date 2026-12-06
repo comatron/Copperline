@@ -466,6 +466,7 @@ impl TryFrom<RawConfig> for Config {
         };
         let perf_overlay = raw.display.perf_overlay.unwrap_or(defaults.perf_overlay);
         let vsync = raw.display.vsync.unwrap_or(defaults.vsync);
+        let frame_lock = raw.display.frame_lock.unwrap_or(defaults.frame_lock);
         let hidpi_texture = raw.display.hidpi_texture.unwrap_or(defaults.hidpi_texture);
         let tint = match raw.display.tint.as_deref() {
             None => defaults.tint,
@@ -1702,6 +1703,7 @@ impl TryFrom<RawConfig> for Config {
             bezel_stickers,
             perf_overlay,
             vsync,
+            frame_lock,
             hidpi_texture,
             tint,
             menu_scale,

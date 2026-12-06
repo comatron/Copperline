@@ -32,6 +32,7 @@ pub(super) fn carry_unowned_keys(src: &RawConfig, dst: &mut RawConfig) {
     dst.display.tv_h_centre = src.display.tv_h_centre;
     dst.display.tv_v_centre = src.display.tv_v_centre;
     dst.display.hidpi_texture = src.display.hidpi_texture;
+    dst.display.frame_lock = src.display.frame_lock;
     dst.input.port3 = src.input.port3.clone();
     dst.input.port4 = src.input.port4.clone();
     dst.input.autofire_hz = src.input.autofire_hz;

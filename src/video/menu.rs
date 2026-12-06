@@ -60,6 +60,7 @@ pub enum MenuAction {
     SetTrackDisplay(TrackDisplay),
     TogglePerfOverlay,
     ToggleVsync,
+    ToggleFrameLock,
 
     // Media.
     /// Pick a hard-disk image and push it into the PCMCIA slot as a CF
@@ -496,6 +497,7 @@ pub struct MenuState<'a> {
     pub bezel: BezelStyle,
     pub perf_overlay: bool,
     pub vsync: bool,
+    pub frame_lock: bool,
     pub warp: bool,
     pub warp_speed: WarpSpeed,
     /// Warp yields to real-time pacing for live input
@@ -927,6 +929,7 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Monitor Bezel", bezel_rows(s)),
         MenuRow::toggle("Performance", MenuAction::TogglePerfOverlay, s.perf_overlay),
         MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
+        MenuRow::toggle("Frame Lock", MenuAction::ToggleFrameLock, s.frame_lock),
     ]
 }
 
@@ -1572,6 +1575,7 @@ mod tests {
             bezel: BezelStyle::None,
             perf_overlay: false,
             vsync: true,
+            frame_lock: false,
             warp: false,
             warp_speed: WarpSpeed::Max,
             warp_input_yield: true,

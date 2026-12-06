@@ -120,6 +120,11 @@ pub trait AudioSink {
     /// expected to be in roughly [-1.0, 1.0] though we don't clip.
     fn push(&mut self, left: f32, right: f32);
     fn flush(&mut self);
+    /// Tell a live sink how fast the machine runs against real time while
+    /// something other than the wall clock paces it (the window's frame
+    /// lock), so playback consumes samples at the rate they arrive. `1.0` is
+    /// the ordinary case.
+    fn set_live_rate(&mut self, _speed: f64) {}
     /// Suspend only the host live-output stream while emulation is
     /// intentionally not producing samples. Offline sinks can ignore this.
     fn set_live_output_suspended(&mut self, _suspended: bool) {}
@@ -183,6 +188,8 @@ impl AudioSink for NullSink {
 
 #[cfg(feature = "frontend")]
 pub struct CpalSink {
+    /// Bits of the machine's speed against real time (see `set_live_rate`).
+    live_rate: Arc<AtomicU64>,
     producer: ringbuf::HeapProd<(f32, f32)>,
     // Keep the stream alive for the lifetime of the sink.
     _stream: cpal::Stream,
@@ -546,6 +553,12 @@ impl CpalSink {
         let profile_callback_device_cck = Arc::new(AtomicU64::new(0));
         let profile_callback_device_cck_for_cb = Arc::clone(&profile_callback_device_cck);
         let mut resampler = CpalResampler::new(output_sample_rate);
+        let live_rate = Arc::new(AtomicU64::new(1.0f64.to_bits()));
+        let live_rate_for_cb = Arc::clone(&live_rate);
+        // The queue level the locked rate holds: the target, plus half the
+        // 60 Hz frame that arrives in one push.
+        let locked_level = (target_frames + MIX_SAMPLE_RATE as usize / 120) as f64;
+        let mut smoothed_level = locked_level;
 
         let stream = device
             .build_output_stream(
@@ -586,6 +599,19 @@ impl CpalSink {
                             *sample = 0.0;
                         }
                         return;
+                    }
+                    let speed = f64::from_bits(live_rate_for_cb.load(Ordering::Relaxed));
+                    if speed == 1.0 {
+                        smoothed_level = locked_level;
+                        resampler.ratio = 1.0;
+                    } else {
+                        // About a second of smoothing.
+                        let weight =
+                            ((data.len() / chans) as f64 / f64::from(output_sample_rate)).min(1.0);
+                        smoothed_level +=
+                            (consumer.occupied_len() as f64 - smoothed_level) * weight;
+                        resampler.ratio =
+                            locked_resample_ratio(speed, smoothed_level, locked_level);
                     }
                     for frame in data.chunks_mut(chans) {
                         let (l, r) = next_live_audio_output_frame(
@@ -639,6 +665,7 @@ impl CpalSink {
             producer,
             _stream: stream,
             device_lost,
+            live_rate,
             playback_started,
             clear_buffer,
             drop_old_frames,
@@ -669,6 +696,15 @@ impl Drop for CpalSink {
     }
 }
 
+/// Consumption rate while the frame lock paces the machine: its speed, plus
+/// a nudge of at most 0.4 % that holds the queue at `level` against the drift
+/// between the display's clock and the audio device's.
+#[cfg(feature = "frontend")]
+fn locked_resample_ratio(speed: f64, occupied: f64, level: f64) -> f64 {
+    let error = (occupied - level) / level.max(1.0);
+    speed * (1.0 + (error * 0.01).clamp(-0.004, 0.004))
+}
+
 #[cfg(feature = "frontend")]
 fn next_live_audio_output_frame(
     resampler: &mut CpalResampler,
@@ -688,6 +724,8 @@ fn next_live_audio_output_frame(
 #[cfg(feature = "frontend")]
 struct CpalResampler {
     step: f64,
+    /// Multiplier on `step` while the machine runs off real time.
+    ratio: f64,
     phase: f64,
     current: (f32, f32),
     next: (f32, f32),
@@ -699,6 +737,7 @@ impl CpalResampler {
     fn new(output_sample_rate: u32) -> Self {
         Self {
             step: MIX_SAMPLE_RATE as f64 / output_sample_rate.max(1) as f64,
+            ratio: 1.0,
             phase: 0.0,
             current: (0.0, 0.0),
             next: (0.0, 0.0),
@@ -737,7 +776,7 @@ impl CpalResampler {
         let left = self.current.0 + (self.next.0 - self.current.0) * self.phase as f32;
         let right = self.current.1 + (self.next.1 - self.current.1) * self.phase as f32;
 
-        self.phase += self.step;
+        self.phase += self.step * self.ratio;
         while self.phase >= 1.0 {
             self.current = self.next;
             let Some(next) = pop_live_audio_frame(consumer, underruns, total_underruns) else {
@@ -774,6 +813,10 @@ fn pop_live_audio_frame(
 impl AudioSink for CpalSink {
     fn is_live_device(&self) -> bool {
         true
+    }
+
+    fn set_live_rate(&mut self, speed: f64) {
+        self.live_rate.store(speed.to_bits(), Ordering::Relaxed);
     }
 
     fn push(&mut self, left: f32, right: f32) {
@@ -1163,6 +1206,16 @@ mod tests {
         assert!(!sample_is_audible(0.0, 0.0));
         assert!(sample_is_audible(0.0, 0.25));
         assert!(sample_is_audible(-0.25, 0.0));
+    }
+
+    #[test]
+    fn the_locked_rate_follows_the_speed_and_leans_toward_the_queue_level() {
+        let ratio = super::locked_resample_ratio;
+        assert_eq!(ratio(1.0029, 2000.0, 2000.0), 1.0029);
+        assert!(ratio(1.0029, 2400.0, 2000.0) > 1.0029);
+        assert!(ratio(1.0029, 1600.0, 2000.0) < 1.0029);
+        assert!(ratio(1.0, 20_000.0, 2000.0) <= 1.004);
+        assert!(ratio(1.0, 0.0, 2000.0) >= 0.996);
     }
 
     #[test]

@@ -434,7 +434,10 @@ impl App {
         };
         readout.jit_mhz = counters.jit_mhz;
         self.perf.baseline = Some(current);
-        let lines = perf_overlay_lines(&readout);
+        let mut lines = perf_overlay_lines(&readout);
+        if self.frame_lock.engaged {
+            lines.extend(self.frame_lock.schedule.overlay_line());
+        }
         if lines != self.perf.lines {
             self.perf.lines = lines;
             self.perf.revision = self.perf.revision.wrapping_add(1);
@@ -549,6 +552,62 @@ impl App {
         }
         crate::video::set_hidpi_texture(enabled);
         self.replan_main_texture();
+    }
+
+    pub(super) fn toggle_frame_lock(&mut self) {
+        let enabled = !self.frame_lock.enabled;
+        self.set_frame_lock(enabled);
+        self.machine_config.display.frame_lock = Some(enabled);
+        self.show_osd(if !enabled {
+            "Frame lock: off"
+        } else if !cfg!(target_os = "macos") {
+            "Frame lock: on (macOS only so far)"
+        } else {
+            "Frame lock: on (fullscreen, VSync, 100/120 Hz)"
+        });
+        self.request_redraw();
+    }
+
+    pub(super) fn set_frame_lock(&mut self, enabled: bool) {
+        self.frame_lock.enabled = enabled;
+        if !enabled {
+            self.frame_lock.switch_off();
+            self.emu.set_external_pacing(None);
+        }
+    }
+
+    /// The display clock and cadence the next frame is to be timed against,
+    /// or `None` while the frame lock has to stand aside.
+    pub(super) fn frame_lock_timing(
+        &mut self,
+        running: bool,
+    ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
+        if !self.frame_lock.enabled {
+            return None;
+        }
+        let bus = self.emu.bus();
+        let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
+        self.frame_lock.note_machine(frames, seconds);
+        if !running
+            || !self.vsync
+            || !self.emu.paced()
+            || !self.emu.steps_whole_frames()
+            || self.netplay.is_some()
+            || self.headless_capture_active()
+            || !self.window_fullscreen()
+        {
+            return None;
+        }
+        let render = self.render.as_ref()?;
+        if render.minimized || render.present_worker.is_some() {
+            return None;
+        }
+        let now = Instant::now();
+        if self.frame_lock.display_stale(now) {
+            let display = window_display_id(&render.window)?;
+            self.frame_lock.note_display(display, now);
+        }
+        self.frame_lock.timing()
     }
 
     pub(super) fn apply_vsync(&mut self, enabled: bool) {
@@ -1559,4 +1618,16 @@ impl App {
         self.record_synchronous_frame();
         true
     }
+}
+
+/// The system's identifier for the display a window is on.
+#[cfg(target_os = "macos")]
+fn window_display_id(window: &Window) -> Option<u32> {
+    use winit::platform::macos::MonitorHandleExtMacOS;
+    window.current_monitor().map(|monitor| monitor.native_id())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn window_display_id(_window: &Window) -> Option<u32> {
+    None
 }

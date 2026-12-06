@@ -1198,6 +1198,10 @@ impl Paula {
         (self.output_volume * 100.0).round().clamp(0.0, 100.0) as u8
     }
 
+    pub fn set_live_audio_rate(&mut self, speed: f64) {
+        self.audio.set_live_rate(speed);
+    }
+
     pub fn live_audio_output_lead_seconds(&self) -> f64 {
         self.audio.live_output_lead_seconds()
     }

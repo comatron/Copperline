@@ -227,6 +227,10 @@ impl AudioMux {
         self.master.runtime_status()
     }
 
+    pub fn set_live_rate(&mut self, speed: f64) {
+        self.master.set_live_rate(speed);
+    }
+
     pub fn set_live_output_suspended(&mut self, suspended: bool) {
         self.master.set_live_output_suspended(suspended);
     }

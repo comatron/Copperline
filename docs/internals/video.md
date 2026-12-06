@@ -2232,3 +2232,18 @@ a frame of 10 ms or less for 100 ms, so no APNG frame is shorter than
 11 ms: a frame replaced sooner gives its start to the newer picture, and
 a last frame whose slot rounds to nothing is left out unless it is the
 clip's only frame.
+
+## Frame lock
+
+`src/video/window/frame_lock.rs` (`[display] frame_lock`) replaces the
+wall-clock pacer while a display can serve as the frame clock. The refresh grid
+comes from a `CVDisplayLink`. Each frame is aimed at a refresh a whole number of
+periods after the previous one and starts one period plus 2.5 ms plus the work
+budget before it: with display sync on, macOS needs a little over one period
+between hand-over and screen (measured with `tools/deadline-test` in
+fullscreen at 120 Hz). The budget is the 98th percentile of the last 120
+frames' start-to-hand-over time plus 1 ms. `Emulator::set_external_pacing`
+suppresses the pacer's sleeps and gives the live sink the machine's speed; the
+cpal callback resamples by it, nudged by at most 0.4 % to hold the queue level
+against drift between the display and audio clocks. Emulated behaviour is not
+touched: only when a frame is computed changes.
