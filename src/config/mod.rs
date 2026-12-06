@@ -2133,7 +2133,7 @@ impl Default for AudioConfig {
             filter: AudioFilterMode::Auto,
             stem_granularity: None,
             live_lead_ms: crate::audio::DEFAULT_LIVE_LEAD_MS,
-            asio_buffer_frames: 0,
+            asio_buffer_frames: 64,
             asio_sample_rate: 0,
         }
     }
@@ -3021,7 +3021,7 @@ impl Default for Config {
                 rewind: false,
                 rewind_budget_mb: REWIND_DEFAULT_BUDGET_MB,
                 rewind_interval_frames: REWIND_DEFAULT_INTERVAL_FRAMES,
-                run_ahead_frames: 1,
+                run_ahead_frames: 0,
             },
             chip_ram_bytes: 512 * 1024,
             fast_ram_bytes: 0,

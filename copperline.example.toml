@@ -164,7 +164,7 @@ pacing_budget = "cycles"
 # Host-coupled devices and diagnostics that cannot be rewound make the setting
 # temporarily inactive, with the reason shown in the Run Ahead menu's OSD.
 # 0..4; adjust live from Emulation Settings -> Run Ahead.
-# run_ahead_frames = 1
+# run_ahead_frames = 0
 
 
 [cpu]

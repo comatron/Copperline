@@ -385,7 +385,7 @@ impl TryFrom<RawConfig> for Config {
                 }
             },
             asio_buffer_frames: match raw.audio.asio_buffer_frames {
-                None => 0,
+                None => defaults.audio.asio_buffer_frames,
                 Some(v) if v == 0 || (16..=8192).contains(&v) => v,
                 Some(v) => {
                     errors.push(anyhow!(

@@ -6603,7 +6603,7 @@ fn toml_path(path: &Path) -> String {
 
 #[test]
 fn emulation_run_ahead_frames_parses_and_rejects_out_of_range() -> Result<()> {
-    assert_eq!(parse_config("")?.emulation.run_ahead_frames, 1);
+    assert_eq!(parse_config("")?.emulation.run_ahead_frames, 0);
     let cfg = parse_config(
         r#"
             [emulation]

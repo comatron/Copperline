@@ -617,7 +617,7 @@ uaelib_files = false       # opt-in file helpers, below the --run directory
 rewind = false             # true = record rewind history from power-on
 rewind_budget_mb = 256     # host memory the rewind history may hold
 rewind_interval_frames = 25 # emulated frames per rewind step
-run_ahead_frames = 1       # run-ahead input-latency reduction, 0..4 (0 = off, default 1)
+run_ahead_frames = 0       # run-ahead input-latency reduction, 0..4 (0 = off, the default)
 ```
 
 The deterministic cycle-driven core is the only emulation timing. It is
@@ -1979,7 +1979,7 @@ channel_mode = "stereo"     # "stereo" (default) or "mono"
 stereo_separation = 100     # 0-100; 100 = hardware panning, 0 = mono
 audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off"
 # stem_granularity = "master,source"  # default --audio-stems-mode; see below
-# asio_buffer_frames = 64  # ASIO buffer in frames, 16-8192 (0 = driver setting)
+# asio_buffer_frames = 64  # ASIO buffer in frames, 16-8192 (default 64; 0 = driver setting)
 # asio_sample_rate = 96000 # ASIO rate in Hz (0 = driver setting)
 # live_lead_ms = 40         # sound kept ahead of the output device, 20-1000; see below
 ```
