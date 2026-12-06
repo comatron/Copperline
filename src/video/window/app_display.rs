@@ -437,6 +437,10 @@ impl App {
         let mut lines = perf_overlay_lines(&readout);
         if self.frame_lock.engaged {
             lines.extend(self.frame_lock.schedule.overlay_line());
+        } else if self.frame_lock.enabled {
+            if let Some(reason) = self.frame_lock.aside {
+                lines.push(format!("lock off: {reason}"));
+            }
         }
         if lines != self.perf.lines {
             self.perf.lines = lines;
@@ -582,35 +586,71 @@ impl App {
         &mut self,
         running: bool,
     ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
+        let result = self.frame_lock_timing_inner(running);
+        self.frame_lock.note_reason(result.is_some());
+        result
+    }
+
+    fn frame_lock_timing_inner(
+        &mut self,
+        running: bool,
+    ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
         let bus = self.emu.bus();
         let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
         // Measured whether or not the lock is on: the auto-tune reads it too.
         self.frame_lock.note_machine(frames, seconds);
         if !self.frame_lock.enabled {
+            self.frame_lock.aside = Some("setting off");
             return None;
         }
-        if !running
-            || !self.vsync
-            || !self.emu.paced()
-            || !self.emu.steps_whole_frames()
-            || self.netplay.is_some()
-            || self.headless_capture_active()
-            // The deadline was measured in fullscreen on macOS; Windows
-            // composes a window and a fullscreen one the same way.
-            || (cfg!(target_os = "macos") && !self.window_fullscreen())
-        {
+        let blocked = if !running {
+            Some("machine not running")
+        } else if !self.vsync {
+            Some("vsync off")
+        } else if !self.emu.paced() {
+            Some("warp or unpaced")
+        } else if !self.emu.steps_whole_frames() {
+            Some("not frame-aligned")
+        } else if self.netplay.is_some() {
+            Some("netplay")
+        } else if self.headless_capture_active() {
+            Some("capture")
+        // The deadline was measured in fullscreen on macOS; Windows
+        // composes a window and a fullscreen one the same way.
+        } else if cfg!(target_os = "macos") && !self.window_fullscreen() {
+            Some("needs fullscreen")
+        } else {
+            None
+        };
+        if blocked.is_some() {
+            self.frame_lock.aside = blocked;
             return None;
         }
-        let render = self.render.as_ref()?;
-        if render.minimized || render.present_worker.is_some() {
+        let Some(render) = self.render.as_ref() else {
+            self.frame_lock.aside = Some("no window");
+            return None;
+        };
+        if render.minimized {
+            self.frame_lock.aside = Some("minimized");
+            return None;
+        }
+        if render.present_worker.is_some() {
+            self.frame_lock.aside = Some("threaded present");
             return None;
         }
         let now = Instant::now();
         if self.frame_lock.display_stale(now) {
-            let display = window_display_id(&render.window)?;
+            let Some(display) = window_display_id(&render.window) else {
+                self.frame_lock.aside = Some("no display id");
+                return None;
+            };
             self.frame_lock.note_display(display, now);
         }
-        self.frame_lock.timing()
+        let timing = self.frame_lock.timing();
+        if timing.is_none() {
+            self.frame_lock.aside = Some(self.frame_lock.why_no_timing());
+        }
+        timing
     }
 
     pub(super) fn apply_vsync(&mut self, enabled: bool) {

@@ -1860,7 +1860,8 @@ adds about a frame of delay; screenshots, frame dumps, and recordings wait
 for the exact frame they save either way. Presenting the composed frame --
 the texture upload, the GPU passes and the wait for the display's vsync --
 runs on a second worker, so the main thread's redraw ends at hand-off;
-`COPPERLINE_THREADED_PRESENT=0` presents from the main thread instead.
+`COPPERLINE_THREADED_PRESENT=1` turns that worker on; it is off by default in
+the low-latency build, because the frame lock needs main-thread presentation.
 
 (custom-wgsl-shaders)=
 ### Custom WGSL shaders

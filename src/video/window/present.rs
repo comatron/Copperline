@@ -2232,14 +2232,16 @@ pub(super) fn blend_rgba_over_opaque(dst: u32, sr: u32, sg: u32, sb: u32, sa: u3
 }
 
 /// Whether frames present from the present worker's thread
-/// (`COPPERLINE_THREADED_PRESENT`, default on).
+/// (`COPPERLINE_THREADED_PRESENT`). Off by default in this low-latency
+/// build: the frame lock times the hand-over to the display, which it can only
+/// do for a frame presented on the main thread.
 pub(super) fn threaded_present_enabled() -> bool {
     match crate::envcfg::var("COPPERLINE_THREADED_PRESENT") {
         Some(v) => !matches!(
             v.trim().to_ascii_lowercase().as_str(),
             "" | "0" | "false" | "off" | "no"
         ),
-        None => true,
+        None => false,
     }
 }
 

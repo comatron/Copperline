@@ -482,6 +482,9 @@ pub(super) struct FrameLock {
     frame_seconds: Option<f64>,
     pub schedule: FrameScheduler,
     pub engaged: bool,
+    /// Why the lock stands aside, for the overlay and the log.
+    pub aside: Option<&'static str>,
+    logged_aside: Option<&'static str>,
 }
 
 impl FrameLock {
@@ -533,6 +536,34 @@ impl FrameLock {
             .is_none_or(|clock| clock.display() != display)
         {
             self.clock = clock::DisplayClock::new(display);
+        }
+    }
+
+    /// Log a change of reason once. `locked` clears it.
+    pub fn note_reason(&mut self, locked: bool) {
+        if locked {
+            self.aside = None;
+        }
+        if self.aside != self.logged_aside {
+            if let Some(reason) = self.aside {
+                log::info!("frame lock: standing aside ({reason})");
+            }
+            self.logged_aside = self.aside;
+        }
+    }
+
+    /// The first thing missing when the display gave no usable timing.
+    pub fn why_no_timing(&self) -> &'static str {
+        let Some(clock) = self.clock.as_ref() else {
+            return "no display clock";
+        };
+        let Some(timing) = clock.timing() else {
+            return "no display timing";
+        };
+        match self.frame_seconds {
+            None => "frame length unknown",
+            Some(seconds) if cadence(timing.period, seconds).is_none() => "refresh does not fit",
+            Some(_) => "no timing",
         }
     }
 

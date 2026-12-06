@@ -277,7 +277,7 @@ window steps exactly one video frame at a time, renders and presents it, and
 only then waits for the next frame to come due, sampling host input after
 that wait. `COPPERLINE_THREADED_RENDER=1` moves the completed-frame renderer
 to a worker thread, at the cost of about one frame of delay. A second worker presents the composed frame to the GPU
-surface (`COPPERLINE_THREADED_PRESENT=0` presents from the main thread),
+surface (`COPPERLINE_THREADED_PRESENT=1` enables it; the main thread presents by default in the low-latency build),
 so neither the texture upload nor the vsync wait sits in the emulation
 loop's turn. With no UI over the picture, the scaler pass samples the
 presentation buffer directly rather than a CPU copy of it.
