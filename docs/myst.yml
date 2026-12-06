@@ -83,6 +83,7 @@ project:
       children:
         - file: internals/architecture.md
         - file: internals/timing.md
+        - file: internals/beam-racing.md
         - file: internals/chipset.md
         - file: internals/video.md
         - file: internals/audio.md
