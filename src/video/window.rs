@@ -7016,6 +7016,9 @@ impl ApplicationHandler for App {
                                 // thread on vsync; the fastest-mode governor
                                 // must not mistake that for frontend load.
                                 let present_started = Instant::now();
+                                self.frame_lock
+                                    .schedule
+                                    .present_starting(crate::timebase::Instant::now());
                                 let result = match &mut capture {
                                     Ok(capture) => present_job(
                                         gpu,

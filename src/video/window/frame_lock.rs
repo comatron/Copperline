@@ -35,6 +35,8 @@ const MIN_BUDGET: Duration = Duration::from_millis(2);
 /// Frames of measured work the budget is taken from (two seconds at 60).
 const WORK_WINDOW: usize = 120;
 const LOG_INTERVAL: Duration = Duration::from_secs(5);
+/// Frames in a row a new frame length must hold before it is believed.
+const ODD_LENGTH_FRAMES: u32 = 8;
 
 /// The display's refresh grid.
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +94,13 @@ pub(super) struct FrameScheduler {
     /// Input sample to the aimed-at refresh, for the latest frame.
     latest_lead: Duration,
     logged: Option<(Instant, u64, u64)>,
+    /// When the present call of the frame in flight began.
+    present_began: Option<Instant>,
+    /// Sums since the last log line of the work before the present call and
+    /// of the call itself (which can block on the display), and their count.
+    split_before: Duration,
+    split_call: Duration,
+    split_frames: u32,
 }
 
 impl FrameScheduler {
@@ -151,11 +160,23 @@ impl FrameScheduler {
         }
     }
 
+    /// The present call of the frame started last begins at `now`.
+    pub fn present_starting(&mut self, now: Instant) {
+        if self.in_flight.is_some() {
+            self.present_began = Some(now);
+        }
+    }
+
     /// The frame started last was handed to the display at `now`.
     pub fn presented(&mut self, now: Instant) {
         let Some((plan, started)) = self.in_flight.take() else {
             return;
         };
+        if let Some(began) = self.present_began.take() {
+            self.split_before += began.saturating_duration_since(started);
+            self.split_call += now.saturating_duration_since(began);
+            self.split_frames += 1;
+        }
         if self.work.len() == WORK_WINDOW {
             self.work.pop_front();
         }
@@ -189,12 +210,20 @@ impl FrameScheduler {
             return None;
         }
         self.logged = Some((now, self.frames, self.late));
+        let n = self.split_frames.max(1);
+        let before = self.split_before.as_secs_f64() * 1000.0 / f64::from(n);
+        let call = self.split_call.as_secs_f64() * 1000.0 / f64::from(n);
+        self.split_before = Duration::ZERO;
+        self.split_call = Duration::ZERO;
+        self.split_frames = 0;
         Some(format!(
-            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms",
+            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms (average: {:.1} ms before the present call, {:.1} ms in it)",
             self.frames - frames,
             self.late - late,
             self.latest_lead.as_secs_f64() * 1000.0,
             self.budget(Duration::from_secs(1)).as_secs_f64() * 1000.0,
+            before,
+            call,
         ))
     }
 }
@@ -487,6 +516,9 @@ pub(super) struct FrameLock {
     /// Emulated frame number and time at the previous pass.
     seen: Option<(u64, f64)>,
     frame_seconds: Option<f64>,
+    /// A frame length that differs from the average, and how many frames in
+    /// a row have shown it: one odd reading must not move the cadence.
+    odd_length: Option<(f64, u32)>,
     pub schedule: FrameScheduler,
     pub engaged: bool,
     /// Why the lock stands aside, for the overlay and the log.
@@ -514,11 +546,28 @@ impl FrameLock {
                 let length = seconds - last_seconds;
                 if (0.005..0.05).contains(&length) {
                     // Averaged: interlace alternates long and short fields.
+                    // A length far from the average only replaces it once it
+                    // has held for a while (a mode change); a stray reading,
+                    // as when a pass ends inside a frame, is ignored.
                     self.frame_seconds = Some(match self.frame_seconds {
                         Some(average) if (average - length).abs() < 0.001 => {
+                            self.odd_length = None;
                             average + (length - average) / 16.0
                         }
-                        _ => length,
+                        Some(average) => {
+                            let count = match self.odd_length {
+                                Some((odd, count)) if (odd - length).abs() < 0.001 => count + 1,
+                                _ => 1,
+                            };
+                            if count >= ODD_LENGTH_FRAMES {
+                                self.odd_length = None;
+                                length
+                            } else {
+                                self.odd_length = Some((length, count));
+                                average
+                            }
+                        }
+                        None => length,
                     });
                 }
             }
@@ -694,5 +743,30 @@ mod tests {
             seconds += NTSC_FRAME;
         }
         assert!((lock.frame_seconds.unwrap() - NTSC_FRAME).abs() < 1e-9);
+    }
+    #[test]
+    fn a_stray_frame_length_does_not_move_the_cadence() {
+        let mut lock = FrameLock::new(true);
+        let mut seconds = 0.0;
+        let mut frame = 0;
+        for _ in 0..40 {
+            lock.note_machine(frame, seconds);
+            frame += 1;
+            seconds += NTSC_FRAME;
+        }
+        // One short pass, then normal frames again.
+        lock.note_machine(frame, seconds + 0.009);
+        frame += 1;
+        seconds += NTSC_FRAME;
+        lock.note_machine(frame, seconds);
+        assert!((lock.frame_seconds.unwrap() - NTSC_FRAME).abs() < 1e-4);
+        // A real change (PAL frames) is believed once it holds.
+        let pal = 0.019_97;
+        for _ in 0..12 {
+            frame += 1;
+            seconds += pal;
+            lock.note_machine(frame, seconds);
+        }
+        assert!((lock.frame_seconds.unwrap() - pal).abs() < 1e-4);
     }
 }
