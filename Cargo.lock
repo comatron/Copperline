@@ -4824,7 +4824,6 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 [[package]]
 name = "pixels"
 version = "0.17.2"
-source = "git+https://github.com/CopperlineHQ/pixels?rev=1124bce6d01cbcf2f78f8b3f7fdfc2bada02afec#1124bce6d01cbcf2f78f8b3f7fdfc2bada02afec"
 dependencies = [
  "bytemuck",
  "pollster 0.4.0",

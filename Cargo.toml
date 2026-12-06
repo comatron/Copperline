@@ -568,7 +568,9 @@ gilrs-core = { path = "vendor/gilrs-core" }
 # of this workspace and gets it from here, and the fuzz workspace builds
 # without the desktop frontend, so this is the only copy. Return to the
 # crates.io release once one carries both changes.
-pixels = { git = "https://github.com/CopperlineHQ/pixels", rev = "1124bce6d01cbcf2f78f8b3f7fdfc2bada02afec" }
+# Vendored copy of that fork (rev 1124bce) with one change: the swapchain may
+# queue 1 frame ahead of the display instead of 2. See vendor/pixels/src/lib.rs.
+pixels = { path = "vendor/pixels" }
 
 [lints.clippy]
 # Chipset pipeline functions take per-signal argument lists that mirror the
