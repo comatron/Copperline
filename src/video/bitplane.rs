@@ -4567,6 +4567,27 @@ impl RenderInput {
     /// row's starting palette, so the lead row keeps the requested line's
     /// own writes at their beam positions, as on any other row.
     pub(crate) fn from_bus_in_progress(bus: &Bus, first_vpos: Option<u32>) -> Self {
+        Self::from_bus_in_progress_range(bus, first_vpos, first_vpos)
+    }
+
+    /// Snapshot beam lines `first..=last` of the frame the beam is in, all
+    /// of which it must have passed: what a renderer racing the beam paints.
+    /// The returned bundle covers those lines, after one lead row (see
+    /// [`Self::from_bus_in_progress`]) when `first` is not the capture's
+    /// first line; [`Self::visible_start_vpos`] says where row 0 sits.
+    #[cfg(test)]
+    pub(crate) fn from_bus_strip(bus: &Bus, first: u32, last: u32) -> Self {
+        let mut input = Self::from_bus_in_progress_range(bus, Some(first), Some(last));
+        let rows = (last + 1).saturating_sub(input.visible_start_vpos) as usize;
+        input.geometry.visible_lines = input.geometry.visible_lines.min(rows);
+        input
+    }
+
+    fn from_bus_in_progress_range(
+        bus: &Bus,
+        first_vpos: Option<u32>,
+        last_vpos: Option<u32>,
+    ) -> Self {
         let parts = bus.in_progress_render_parts();
         let start = first_vpos.map(|v| {
             if v > parts.visible_start_vpos {
@@ -4579,7 +4600,7 @@ impl RenderInput {
             .map(|v| v.saturating_sub(parts.visible_start_vpos) as usize)
             .unwrap_or(0)
             .min(parts.geometry.visible_lines);
-        let frame_render_events = match first_vpos {
+        let frame_render_events = match last_vpos {
             Some(last) => parts
                 .render_events
                 .iter()

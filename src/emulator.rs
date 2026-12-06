@@ -6919,6 +6919,132 @@ mod tests {
         assert!(bus.ui_beam_traps().is_empty());
     }
 
+    /// A booted timing probe, for tests that need a busy real picture.
+    fn probe_machine(program: &str, chipset: &str, cpu: &str, memory: &str) -> super::Emulator {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("timing-test");
+        let boot = std::fs::read(root.join("boot.bin")).unwrap();
+        let main = std::fs::read(root.join(program)).unwrap();
+        let mut block = vec![0u8; 1024];
+        block[..boot.len()].copy_from_slice(&boot);
+        let mut sum = 0u32;
+        for (i, long) in block.chunks_exact(4).enumerate() {
+            if i != 1 {
+                let (next, carry) =
+                    sum.overflowing_add(u32::from_be_bytes(long.try_into().unwrap()));
+                sum = next + u32::from(carry);
+            }
+        }
+        block[4..8].copy_from_slice(&(!sum).to_be_bytes());
+        let mut image = vec![0u8; 901_120];
+        image[..1024].copy_from_slice(&block);
+        image[1024..1024 + main.len()].copy_from_slice(&main);
+        let adf = std::env::temp_dir().join(format!(
+            "copperline-strip-{}-{program}.adf",
+            std::process::id()
+        ));
+        std::fs::write(&adf, image).unwrap();
+        let text = format!(
+            "rom = \"<bundled-aros>\"\n[cpu]\nmodel = \"{cpu}\"\n[memory]\n{memory}\n\
+             [chipset]\nrevision = \"{chipset}\"\nvideo = \"PAL\"\n\
+             [floppy.df0]\npath = '{}'\nwrite_protected = true\n",
+            adf.display()
+        );
+        let mut cfg =
+            crate::config::Config::try_from(crate::config::RawConfig::parse(&text).unwrap())
+                .unwrap();
+        crate::config::resolve_bundled_rom(&mut cfg).unwrap();
+        let mut emu =
+            super::build_machine(&cfg, Box::new(crate::audio::NullSink), false, false).unwrap();
+        emu.set_frame_aligned(true);
+        while emu.bus().emulated_seconds() < 16.0 {
+            emu.step_frame().unwrap();
+        }
+        let _ = std::fs::remove_file(adf);
+        emu
+    }
+
+    /// The premise of beam racing: lines painted while the beam is still
+    /// further down the frame are the lines the finished frame shows. Also
+    /// prints what painting a frame in strips costs the host.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "boots whole machines; use --profile ci")]
+    fn strips_painted_behind_the_beam_match_the_finished_frame() {
+        use crate::video::bitplane::{self, RenderInput};
+        const STRIPS: u32 = 8;
+        let machines = [
+            (
+                "ddfprobe-sotb.bin",
+                "OCS",
+                "68000",
+                "chip = \"512K\"\nslow = \"512K\"",
+            ),
+            (
+                "clxprobe.bin",
+                "OCS",
+                "68000",
+                "chip = \"512K\"\nslow = \"512K\"",
+            ),
+            ("hamprobe-aga6.bin", "AGA", "68EC020", "chip = \"2M\""),
+        ];
+        for (program, chipset, cpu, memory) in machines {
+            let mut emu = probe_machine(program, chipset, cpu, memory);
+            // Start from the top of a fresh frame.
+            emu.step_frame().unwrap();
+            let frame = emu.bus().emulated_frames();
+            let whole = RenderInput::from_bus_in_progress(emu.bus(), None);
+            let first = whole.visible_start_vpos();
+            let lines = emu.bus().agnus.current_frame_lines();
+            let height = (lines - first) / STRIPS;
+            let scale = whole.canvas_scale();
+            let width = crate::video::FB_WIDTH * scale;
+            let mut strips: Vec<(u32, u32, Vec<u32>)> = Vec::new();
+            let mut costs = Vec::new();
+            // The last strip ends with the frame itself and is left out.
+            for n in 0..STRIPS - 1 {
+                let top = first + n * height;
+                let bottom = top + height - 1;
+                assert!(emu
+                    .debug_run_to_beam(bottom as u16 + 1, None, 2_000_000)
+                    .unwrap());
+                let _ = emu.machine.take_ui_debug_stop();
+                assert_eq!(emu.bus().emulated_frames(), frame);
+                let started = std::time::Instant::now();
+                let input = RenderInput::from_bus_strip(emu.bus(), top, bottom);
+                let rows = (bottom + 1 - input.visible_start_vpos()) as usize;
+                let mut fb = vec![0u32; width * rows];
+                let _ = bitplane::render_from_input(&input, &mut fb);
+                costs.push(started.elapsed());
+                let lead = (top - input.visible_start_vpos()) as usize;
+                strips.push((top, bottom, fb.split_off(lead * width)));
+            }
+            while emu.bus().emulated_frames() == frame {
+                emu.debug_step_instructions(1).unwrap();
+            }
+            let input = RenderInput::from_bus(emu.bus());
+            assert_eq!(input.visible_start_vpos(), first, "{program}");
+            let rows = (lines - first) as usize;
+            let mut full = vec![0u32; width * rows];
+            let started = std::time::Instant::now();
+            let _ = bitplane::render_from_input(&input, &mut full);
+            let whole_cost = started.elapsed();
+            let mut differing = 0usize;
+            for (top, bottom, pixels) in &strips {
+                let from = (top - first) as usize * width;
+                let to = (bottom + 1 - first) as usize * width;
+                differing += full[from..to]
+                    .iter()
+                    .zip(pixels)
+                    .filter(|(a, b)| a != b)
+                    .count();
+            }
+            println!(
+                "{program}: {differing} differing pixels, strip cost {:?}, whole frame {whole_cost:?}",
+                costs
+            );
+            assert_eq!(differing, 0, "{program}");
+        }
+    }
+
     #[test]
     fn exception_catchpoint_stops_on_trap_entry() {
         use crate::debugger::DebugStop;

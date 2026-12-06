@@ -846,6 +846,19 @@ made the conservative pre-render key reject the frame. Recording still emits
 the duplicate video frame, and status/UI changes still redraw over a held
 Amiga picture.
 
+## Painting behind the beam (groundwork)
+
+A renderer that raced the host display would paint the frame in horizontal
+strips while the machine is still emulating it. `RenderInput` already allows
+that: a snapshot of the in-progress capture limited to the lines the beam has
+passed paints exactly the pixels the finished frame will show. The test
+`strips_painted_behind_the_beam_match_the_finished_frame` checks this for
+eight strips on OCS and AGA timing probes and prints the host cost
+(`cargo test --profile ci --lib strips_painted -- --nocapture`). The window
+does not use it: stepping the machine strip by strip, running the
+presentation passes on partial pictures and presenting them at the display's
+scan position are not implemented.
+
 ## Video-slot tap (`videoslot.rs`)
 
 A card in the A2000/A3000/A4000 video slot watches Denise's digital output
