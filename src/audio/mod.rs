@@ -638,6 +638,14 @@ impl CpalSink {
             },
         };
         let buffer_size = config.buffer_size;
+        log::info!(
+            "audio: output {} Hz, {} channels, device buffer {:?}, ASIO {}, live lead {} ms",
+            output_sample_rate,
+            channels,
+            buffer_size,
+            asio,
+            live_lead_ms(),
+        );
 
         // ~3 s capacity at 44.1 kHz. Playback starts after a short
         // prebuffer so live output comes up promptly; stale-frame

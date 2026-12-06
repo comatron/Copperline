@@ -400,9 +400,8 @@ impl App {
     /// halt) publishes the idle readout immediately and re-baselines, so
     /// rates are never computed across the boundary.
     pub(super) fn update_perf_overlay(&mut self, running: bool) {
-        if !self.perf_overlay {
-            return;
-        }
+        // The counters are sampled with the overlay off too: they feed the
+        // latency log line.
         let now = Instant::now();
         if let Some(base) = &self.perf.baseline {
             if base.running == running && now.duration_since(base.at) < PERF_SAMPLE_INTERVAL {
@@ -441,6 +440,24 @@ impl App {
             if let Some(reason) = self.frame_lock.aside {
                 lines.push(format!("lock off: {reason}"));
             }
+        }
+        if running {
+            // One line a second in the log, so a run can be read afterwards.
+            self.perf.log_samples = self.perf.log_samples.wrapping_add(1);
+            if self.perf.log_samples % 2 == 0 {
+                log::info!(
+                    "latency: {} | vsync {} runahead {} asio {}f/{}Hz lead {}ms",
+                    lines.join(", "),
+                    self.vsync,
+                    self.run_ahead_frames,
+                    crate::audio::asio_buffer_frames(),
+                    crate::audio::asio_sample_rate(),
+                    crate::audio::live_lead_ms(),
+                );
+            }
+        }
+        if !self.perf_overlay {
+            return;
         }
         if lines != self.perf.lines {
             self.perf.lines = lines;

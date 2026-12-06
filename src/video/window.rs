@@ -848,6 +848,8 @@ struct PerfOverlay {
     /// Bumped whenever `lines` changes so `MainRedrawState` repaints.
     revision: u64,
     baseline: Option<PerfBaseline>,
+    /// Samples taken, to log every second one.
+    log_samples: u32,
 }
 
 /// What the newest clip-ring frame was built from: the presentation

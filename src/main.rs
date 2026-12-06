@@ -864,6 +864,35 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Log lines go to the log file and, where one is attached, to stderr.
+struct TeeLog {
+    file: std::fs::File,
+}
+
+impl std::io::Write for TeeLog {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        self.file.write_all(buf)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stderr().flush();
+        self.file.flush()
+    }
+}
+
+/// The run log: beside the executable when that can be written, else the
+/// temporary directory.
+fn open_run_log() -> Option<std::fs::File> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("copperline-latency.log")));
+    beside
+        .and_then(|path| std::fs::File::create(path).ok())
+        .or_else(|| std::fs::File::create(std::env::temp_dir().join("copperline-latency.log")).ok())
+}
+
 fn run(args: Vec<String>, desktop: bool, error_dialog: &mut bool) -> Result<()> {
     let mut log_builder =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
@@ -895,6 +924,16 @@ fn run(args: Vec<String>, desktop: bool, error_dialog: &mut bool) -> Result<()> 
         }
         if copperline::envcfg::flag("COPPERLINE_NETPLAY_DEBUG") {
             log_builder.filter_module("copperline::netplay", log::LevelFilter::Debug);
+        }
+    }
+    // Desktop launches (and a bare start) keep a log next to the program, so a
+    // run can be read afterwards: `copperline-latency.log`, rewritten each
+    // start. `COPPERLINE_LOG_FILE=0` turns it off.
+    if (desktop || args.is_empty())
+        && copperline::envcfg::var("COPPERLINE_LOG_FILE").as_deref() != Some("0")
+    {
+        if let Some(file) = open_run_log() {
+            log_builder.target(env_logger::Target::Pipe(Box::new(TeeLog { file })));
         }
     }
     log_builder.init();
