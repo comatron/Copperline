@@ -138,7 +138,7 @@ impl BeamRace {
 
     /// Remember how the ordinary present just drawn was set up, when it was
     /// one a raced strip can repeat.
-    pub(super) fn capture(&mut self, job: &PresentJob, clean: bool) {
+    pub(super) fn capture(&mut self, job: &PresentJob, unclean: Option<&'static str>) {
         if !self.live() {
             return;
         }
@@ -147,9 +147,9 @@ impl BeamRace {
             self.reason = Some("no shader or bezel pass (only that path is raced)");
             return;
         };
-        if !clean {
+        if let Some(why) = unclean {
             self.template = None;
-            self.reason = Some("an overlay, panel, tint or recording is on screen");
+            self.reason = Some(why);
             return;
         }
         let opening = if crt.bezel_active {
@@ -179,14 +179,15 @@ impl BeamRace {
         if !self.enabled {
             return None;
         }
+        if self.reason != self.logged_reason {
+            self.logged_reason = self.reason;
+            if let Some(reason) = self.reason {
+                return Some(format!("beam race: standing by, {reason}"));
+            }
+            return Some("beam race: ready".to_string());
+        }
         let s = &self.stats;
         if s.frames == 0 {
-            if self.reason != self.logged_reason {
-                self.logged_reason = self.reason;
-                if let Some(reason) = self.reason {
-                    return Some(format!("beam race: standing by, {reason}"));
-                }
-            }
             return None;
         }
         let strips = f64::from(s.strips.max(1));

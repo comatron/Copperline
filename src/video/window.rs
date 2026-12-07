@@ -7085,24 +7085,42 @@ impl ApplicationHandler for App {
                                     log_present_error(e);
                                 }
                                 if self.race.enabled {
-                                    let clean = !rtg_gpu
-                                        && !debug_layout
-                                        && !self.ui.active()
-                                        && osd.is_none()
-                                        && guest_overlay.is_empty()
-                                        && !self.perf_overlay
-                                        && !self.drop_hover
-                                        && !recording
-                                        && self.tint_lut.is_none()
-                                        && kbd_panel.is_none()
-                                        && !picture_on_gpu
-                                        && !worker_copy
-                                        && capture_path.is_none();
+                                    let mut unclean: Option<&'static str> = None;
+                                    let checks: [(bool, &'static str); 12] = [
+                                        (rtg_gpu, "an RTG screen"),
+                                        (debug_layout, "the debugger layout"),
+                                        (self.ui.active(), "a menu or panel is open"),
+                                        (osd.is_some(), "an on-screen message (OSD) is showing"),
+                                        (!guest_overlay.is_empty(), "a guest overlay"),
+                                        (self.perf_overlay, "the performance overlay"),
+                                        (self.drop_hover, "a file is dragged over the window"),
+                                        (recording, "a recording is running"),
+                                        (
+                                            self.tint_lut.is_some(),
+                                            "a colour tint/adjustment is set",
+                                        ),
+                                        (kbd_panel.is_some(), "the keyboard panel"),
+                                        (picture_on_gpu, "the picture goes to the GPU directly"),
+                                        (
+                                            worker_copy || capture_path.is_some(),
+                                            "a worker or capture",
+                                        ),
+                                    ];
+                                    for (on, why) in checks {
+                                        if on {
+                                            unclean = Some(why);
+                                            break;
+                                        }
+                                    }
                                     #[cfg(feature = "mt32")]
-                                    let clean = clean && mt32_panel.is_none();
+                                    if mt32_panel.is_some() {
+                                        unclean = Some("the MT-32 panel");
+                                    }
                                     #[cfg(feature = "coppersynth")]
-                                    let clean = clean && csynth_panel.is_none();
-                                    self.race.capture(&job, clean);
+                                    if csynth_panel.is_some() {
+                                        unclean = Some("the CoppeSynth panel");
+                                    }
+                                    self.race.capture(&job, unclean);
                                 }
                                 if let Some(path) = capture_path {
                                     let saved =
