@@ -21,7 +21,7 @@ use crate::timebase::{Duration as TDuration, Instant as TInstant};
 use crate::video::FrameGeometry;
 
 /// Strips per frame unless `COPPERLINE_BEAM_STRIPS` says otherwise.
-const DEFAULT_STRIPS: u32 = 4;
+const DEFAULT_STRIPS: u32 = 2;
 /// Share of a refresh the display spends outside the picture (a guess; the
 /// margin below absorbs the error).
 const BLANK_SHARE: f64 = 0.04;
@@ -498,8 +498,16 @@ impl App {
                     caught_up = true;
                 }
                 Some(first_row) => {
-                    self.race.stats.different += 1;
-                    if self.race.different_logged < 6 {
+                    // The last strip always comes from the finished frame;
+                    // only differences above it are unexpected.
+                    let expected_from =
+                        present_rows * (strips as usize - 1) / strips as usize - present_rows / 50;
+                    if first_row >= expected_from {
+                        self.race.stats.equal += 1;
+                    } else {
+                        self.race.stats.different += 1;
+                    }
+                    if first_row < expected_from && self.race.different_logged < 6 {
                         self.race.different_logged += 1;
                         info!(
                             "beam race: strips and finished frame differed in rows {first_row}..={last_diff} of {present_rows}"

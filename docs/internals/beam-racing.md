@@ -133,3 +133,13 @@ at once and compared with what the strips showed. Rows that still differ
 (normally the last strip) are composed and presented once, timed to the scan
 position of the first differing row. The log counts "equal" and "different"
 frames. The lead controller now runs after every raced frame.
+
+## Strip cost and the default of two strips
+
+A strip costs its share of the emulation (about 1.25 ms at four strips), the render of its
+lines (0.5 to 0.8 ms) and the present call (about 0.5 ms). At 120 Hz and four strips the
+scan allows only 2.08 ms per strip, so each strip ran about 0.4 ms later than the one
+before and no lead could absorb it (the next strip starts only after the previous one was
+presented at its scan time). Two strips leave 4.15 ms against roughly 3.7 ms of work and
+are the default. The "equal" count now includes frames where only the last strip differs,
+which is expected.
