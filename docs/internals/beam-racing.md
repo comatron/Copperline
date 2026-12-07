@@ -162,3 +162,9 @@ quarter is caught up at 75 % of the scan), so `now + lead` fell past the next pa
 every frame was aimed one pair later: 40 fps, speed 0.67, and the picture lagged. A raced
 plan now asks for at most 7 ms (the first strip's emulation and render) from `now`; the
 frame starts as early as it can and the lead only moves its nominal start.
+
+## Plain scaler pass
+
+The raced present repeats the last ordinary one, so it works for the plain scaler pass
+(no shader, no bezel) as well as the CRT/bezel pass. For the plain pass the picture's span
+on the surface comes from the extent of its draw rects. Overscan still has to be `tv`.

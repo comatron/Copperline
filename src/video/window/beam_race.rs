@@ -37,7 +37,8 @@ const COOLDOWN_FRAMES: u32 = 1200;
 struct Template {
     surface: (u32, u32),
     draws: Vec<scaler::ScalerDraw>,
-    crt: CrtPresent,
+    /// The shader/bezel pass, or `None` for the plain scaler pass.
+    crt: Option<CrtPresent>,
     egui: [Option<Box<egui_paint::EguiSurfaceJob>>; egui_paint::SURFACES],
     /// Where the picture starts and ends on the surface, as fractions of its
     /// height.
@@ -155,30 +156,49 @@ impl BeamRace {
         if !self.live() {
             return;
         }
-        let PresentPass::Crt(crt) = &job.pass else {
-            self.template = None;
-            self.reason = Some("no shader or bezel pass (only that path is raced)");
-            return;
+        let height = job.surface.1.max(1) as f64;
+        let (crt, span) = match &job.pass {
+            PresentPass::Crt(crt) => {
+                let opening = if crt.bezel_active {
+                    bezel::opening_rect(crt.style, crt.viewport)
+                } else {
+                    crt.viewport
+                };
+                (
+                    Some(crt.clone()),
+                    (
+                        f64::from(opening.1) / height,
+                        f64::from(opening.1 + opening.3) / height,
+                    ),
+                )
+            }
+            PresentPass::Plain => {
+                let top = job.draws.iter().map(|d| d.dst.1).min();
+                let bottom = job.draws.iter().map(|d| d.dst.1 + d.dst.3).max();
+                match (top, bottom) {
+                    (Some(t), Some(b)) => (None, (f64::from(t) / height, f64::from(b) / height)),
+                    _ => {
+                        self.template = None;
+                        self.reason = Some("the picture has no draw rect");
+                        return;
+                    }
+                }
+            }
+            PresentPass::Rtg { .. } => {
+                self.template = None;
+                self.reason = Some("an RTG screen is showing");
+                return;
+            }
         };
         if let Some(why) = unclean {
             self.template = None;
             self.reason = Some(why);
             return;
         }
-        let opening = if crt.bezel_active {
-            bezel::opening_rect(crt.style, crt.viewport)
-        } else {
-            crt.viewport
-        };
-        let height = job.surface.1.max(1) as f64;
-        let span = (
-            f64::from(opening.1) / height,
-            f64::from(opening.1 + opening.3) / height,
-        );
         self.template = Some(Template {
             surface: job.surface,
             draws: job.draws.clone(),
-            crt: crt.clone(),
+            crt,
             egui: std::array::from_fn(|i| {
                 job.egui.surfaces[i].as_ref().map(|s| Box::new(s.meshes()))
             }),
@@ -662,7 +682,10 @@ impl App {
             emulated_frame: None,
             surface: template.surface,
             draws: template.draws.clone(),
-            pass: PresentPass::Crt(template.crt.clone()),
+            pass: match &template.crt {
+                Some(crt) => PresentPass::Crt(crt.clone()),
+                None => PresentPass::Plain,
+            },
             picture: None,
             egui: egui_paint::EguiJob {
                 surfaces: std::array::from_fn(|i| {
