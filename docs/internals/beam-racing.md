@@ -175,3 +175,7 @@ Without shader or bezel the ordinary present normally samples the picture from i
 upload, so the window texture holds no picture. Raced presents compose into the texture and
 sample that: the template drops the picture map from its draws, and while the last ordinary
 present used the upload the next raced frame treats every row as changed (`texture_stale`).
+
+The first raced frame after an ordinary present that used the upload composes the whole
+frame (`race_compose_all`): the row mapping leaves some texture rows at the edge of the
+picture to the border, and those were never filled while the picture came from the upload.

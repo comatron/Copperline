@@ -456,9 +456,7 @@ impl App {
             .cur
             .extend_from_slice(&self.present_fb[..present_rows * FB_WIDTH]);
         if self.race.texture_stale {
-            for p in &mut self.race.cur {
-                *p = !*p;
-            }
+            self.race_compose_all(texture_scale, aperture, centre, tube, present_rows);
         }
 
         let mut worst_late = TDuration::ZERO;
@@ -723,6 +721,45 @@ impl App {
         self.race.stats.work_sum += work.as_secs_f64() * 1000.0;
         self.race.stats.present_sum += took.as_secs_f64() * 1000.0;
         Some(Shown { slack, late, took })
+    }
+
+    /// Compose the whole of the last finished frame into the window texture
+    /// (every texture row, including any the row mapping leaves to the
+    /// border) and upload it, without presenting.
+    fn race_compose_all(
+        &mut self,
+        texture_scale: usize,
+        aperture: Option<usize>,
+        centre: TvCentre,
+        tube: bool,
+        present_rows: usize,
+    ) {
+        let rows = present_height() * texture_scale;
+        let Some(r) = self.render.as_mut() else {
+            return;
+        };
+        let Some(gpu) = r.gpu.as_deref_mut() else {
+            return;
+        };
+        let frame = gpu.pixels.frame_mut();
+        if frame.len() != texture_width(texture_scale) * texture_height(texture_scale) * 4 {
+            return;
+        }
+        copy_window_present_frame_rows(
+            &self.present_fb,
+            present_rows,
+            FB_WIDTH,
+            frame,
+            texture_scale,
+            Overscan::Tv,
+            centre,
+            aperture,
+            tube,
+            present_height(),
+            0..rows,
+        );
+        gpu.pixels.upload_rows_next(0, rows as u32);
+        self.race.texture_stale = false;
     }
 
     /// Notes how long a present call took; true when racing was stopped
