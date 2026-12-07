@@ -171,11 +171,10 @@ on the surface comes from the extent of its draw rects. Overscan still has to be
 
 ## Picture uploaded separately
 
-Without shader or bezel the ordinary present normally samples the picture from its own
-upload, so the window texture holds no picture. Raced presents compose into the texture and
-sample that: the template drops the picture map from its draws, and while the last ordinary
-present used the upload the next raced frame treats every row as changed (`texture_stale`).
-
-The first raced frame after an ordinary present that used the upload composes the whole
-frame (`race_compose_all`): the row mapping leaves some texture rows at the edge of the
-picture to the border, and those were never filled while the picture came from the upload.
+Without shader or bezel the ordinary present samples the picture from its own upload (a
+`PictureFrame` and a picture map on the display draw) and the window texture holds no
+picture. Raced presents do the same: the template keeps the draws with their maps and each
+present uploads the whole presentation buffer as it stands (strips composed so far, older
+rows below), so the plain path looks exactly like the ordinary one, including the rows the
+aperture crop leaves black in the window texture. Racing stands down if the picture is a
+native glass rather than the presentation buffer.

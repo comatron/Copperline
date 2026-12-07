@@ -39,6 +39,9 @@ struct Template {
     draws: Vec<scaler::ScalerDraw>,
     /// The shader/bezel pass, or `None` for the plain scaler pass.
     crt: Option<CrtPresent>,
+    /// Width and rows of the separately uploaded picture, when the ordinary
+    /// present used one.
+    picture: Option<(u32, u32)>,
     egui: [Option<Box<egui_paint::EguiSurfaceJob>>; egui_paint::SURFACES],
     /// Where the picture starts and ends on the surface, as fractions of its
     /// height.
@@ -91,10 +94,8 @@ pub(super) struct BeamRace {
     /// The finished frame was rendered inside the race; tells the
     /// scheduler pass that a new picture exists.
     pub(super) rendered_early: bool,
-    /// The window texture does not hold the picture: the last ordinary
-    /// present drew it from the separately uploaded picture. The next raced
-    /// frame composes every row.
-    texture_stale: bool,
+    /// Reused buffer for pictures handed to the scaler.
+    picture_scratch: Vec<u32>,
     present_ema: TDuration,
     blocking_strips: u32,
     mode_switched: bool,
@@ -133,7 +134,7 @@ impl BeamRace {
             present: Vec::new(),
             cur: Vec::new(),
             rendered_early: false,
-            texture_stale: false,
+            picture_scratch: Vec::new(),
             present_ema: TDuration::from_micros(800),
             blocking_strips: 0,
             mode_switched: false,
@@ -200,16 +201,14 @@ impl BeamRace {
             self.reason = Some(why);
             return;
         }
-        // A picture sampled from its own upload is not in the window texture;
-        // raced presents compose into the texture and sample that.
-        self.texture_stale = job.picture.is_some();
-        let mut draws = job.draws.clone();
-        for d in &mut draws {
-            d.picture = None;
-        }
+        // A picture sampled from its own upload: raced presents upload the
+        // picture they show the same way, so the draws keep their maps.
+        let picture = job.picture.as_ref().map(|p| (p.width, p.rows));
+        let draws = job.draws.clone();
         self.template = Some(Template {
             surface: job.surface,
             draws,
+            picture,
             crt,
             egui: std::array::from_fn(|i| {
                 job.egui.surfaces[i].as_ref().map(|s| Box::new(s.meshes()))
@@ -440,6 +439,13 @@ impl App {
         let centre = self.present_tv_centre;
         let tube = self.bezel.is_on();
         let present_rows = self.present_rows;
+        if let Some((w, r)) = template.picture {
+            if w as usize != FB_WIDTH || r as usize != present_rows {
+                // The picture is something else (a native glass).
+                self.race_stop("the picture is not the presentation buffer");
+                return self.emu.step_frame();
+            }
+        }
 
         // Buffers: the field keeps the last frame's rows until strips
         // replace them; `cur` is what the texture shows now.
@@ -455,9 +461,6 @@ impl App {
         self.race
             .cur
             .extend_from_slice(&self.present_fb[..present_rows * FB_WIDTH]);
-        if self.race.texture_stale {
-            self.race_compose_all(texture_scale, aperture, centre, tube, present_rows);
-        }
 
         let mut worst_late = TDuration::ZERO;
         let mut min_slack = f64::MAX;
@@ -572,7 +575,6 @@ impl App {
             }
         }
         if caught_up && presented_any {
-            self.race.texture_stale = false;
             // The texture already holds the finished picture; the ordinary
             // redraw of it would only repeat the upload and the passes.
             self.main_presentation_dirty = false;
@@ -619,49 +621,63 @@ impl App {
         top: f64,
         work_began: TInstant,
     ) -> Option<Shown> {
-        let dst = window_dst_rows_for_source(
-            first_row,
-            last_row + 1,
-            setup.present_rows,
-            FB_WIDTH,
-            setup.texture_scale,
-            Overscan::Tv,
-            setup.aperture,
-            setup.tube,
-            setup.centre,
-            present_height(),
-        );
-        let r = self.render.as_mut()?;
-        let window = r.window.clone();
-        let gpu = r.gpu.as_deref_mut()?;
-        let frame = gpu.pixels.frame_mut();
-        let needed = texture_width(setup.texture_scale) * texture_height(setup.texture_scale) * 4;
-        if frame.len() != needed || dst.is_empty() {
-            return None;
-        }
         let src: &[u32] = if exact {
             &self.present_fb
         } else {
             &self.race.present
         };
-        copy_window_present_frame_rows(
-            src,
-            setup.present_rows,
-            FB_WIDTH,
-            frame,
-            setup.texture_scale,
-            Overscan::Tv,
-            setup.centre,
-            setup.aperture,
-            setup.tube,
-            present_height(),
-            dst.clone(),
-        );
-        gpu.pixels
-            .upload_rows_next(dst.start as u32, dst.end as u32);
+        let window = self.render.as_ref()?.window.clone();
+        if template.picture.is_none() {
+            let dst = window_dst_rows_for_source(
+                first_row,
+                last_row + 1,
+                setup.present_rows,
+                FB_WIDTH,
+                setup.texture_scale,
+                Overscan::Tv,
+                setup.aperture,
+                setup.tube,
+                setup.centre,
+                present_height(),
+            );
+            let gpu = self.render.as_mut()?.gpu.as_deref_mut()?;
+            let frame = gpu.pixels.frame_mut();
+            let needed =
+                texture_width(setup.texture_scale) * texture_height(setup.texture_scale) * 4;
+            if frame.len() != needed || dst.is_empty() {
+                return None;
+            }
+            copy_window_present_frame_rows(
+                src,
+                setup.present_rows,
+                FB_WIDTH,
+                frame,
+                setup.texture_scale,
+                Overscan::Tv,
+                setup.centre,
+                setup.aperture,
+                setup.tube,
+                present_height(),
+                dst.clone(),
+            );
+            gpu.pixels
+                .upload_rows_next(dst.start as u32, dst.end as u32);
+        }
         let from = first_row * FB_WIDTH;
         let to = (last_row + 1) * FB_WIDTH;
         self.race.cur[from..to].copy_from_slice(&src[from..to]);
+        // The picture, when it goes to the scaler: all of it, as it stands.
+        let picture = template.picture.map(|(width, rows)| {
+            let mut fb = std::mem::take(&mut self.race.picture_scratch);
+            fb.clear();
+            fb.extend_from_slice(&src[..rows as usize * width as usize]);
+            PictureFrame {
+                copy: None,
+                fb,
+                width,
+                rows,
+            }
+        });
         let ready = TInstant::now();
         let work = ready.saturating_duration_since(work_began);
 
@@ -702,7 +718,7 @@ impl App {
                 Some(crt) => PresentPass::Crt(crt.clone()),
                 None => PresentPass::Plain,
             },
-            picture: None,
+            picture,
             egui: egui_paint::EguiJob {
                 surfaces: std::array::from_fn(|i| {
                     template.egui[i].as_ref().map(|s| Box::new(s.meshes()))
@@ -713,6 +729,9 @@ impl App {
         let gpu = self.render.as_mut()?.gpu.as_deref_mut()?;
         let result = present_job(gpu, Some(&window), &mut job, None, None);
         let took = TInstant::now().saturating_duration_since(call);
+        if let Some(p) = job.picture.take() {
+            self.race.picture_scratch = p.fb;
+        }
         if let Err(e) = &result {
             log_present_error(e);
         }
@@ -721,45 +740,6 @@ impl App {
         self.race.stats.work_sum += work.as_secs_f64() * 1000.0;
         self.race.stats.present_sum += took.as_secs_f64() * 1000.0;
         Some(Shown { slack, late, took })
-    }
-
-    /// Compose the whole of the last finished frame into the window texture
-    /// (every texture row, including any the row mapping leaves to the
-    /// border) and upload it, without presenting.
-    fn race_compose_all(
-        &mut self,
-        texture_scale: usize,
-        aperture: Option<usize>,
-        centre: TvCentre,
-        tube: bool,
-        present_rows: usize,
-    ) {
-        let rows = present_height() * texture_scale;
-        let Some(r) = self.render.as_mut() else {
-            return;
-        };
-        let Some(gpu) = r.gpu.as_deref_mut() else {
-            return;
-        };
-        let frame = gpu.pixels.frame_mut();
-        if frame.len() != texture_width(texture_scale) * texture_height(texture_scale) * 4 {
-            return;
-        }
-        copy_window_present_frame_rows(
-            &self.present_fb,
-            present_rows,
-            FB_WIDTH,
-            frame,
-            texture_scale,
-            Overscan::Tv,
-            centre,
-            aperture,
-            tube,
-            present_height(),
-            0..rows,
-        );
-        gpu.pixels.upload_rows_next(0, rows as u32);
-        self.race.texture_stale = false;
     }
 
     /// Notes how long a present call took; true when racing was stopped
