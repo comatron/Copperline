@@ -14,7 +14,8 @@
 //! fullscreen at 120 Hz: a picture needs a little over one refresh, about
 //! 10 to 11 ms, between hand-over and the screen. The lock only engages where
 //! that holds: macOS, fullscreen, display sync on, a refresh of 100 Hz or
-//! more.
+//! more. Beam racing also runs at 60 Hz (one refresh per frame, 0.1 % fast),
+//! where the plain lock's deadline is untested.
 
 use crate::timebase::{Duration, Instant};
 use std::collections::VecDeque;
@@ -24,7 +25,7 @@ const HAND_OVER_SLACK: Duration = Duration::from_micros(2500);
 /// A hand-over later than this on top of one period has probably missed.
 const MISS_SLACK: Duration = Duration::from_micros(1500);
 /// Longest refresh period the measured deadline is trusted for.
-const MAX_PERIOD: Duration = Duration::from_micros(10_500);
+const MAX_PERIOD: Duration = Duration::from_micros(17_000);
 /// How far the emulated rate may be bent to fit the display.
 const SPEED_TOLERANCE: f64 = 0.02;
 /// Room kept between the expected end of the work and the hand-over.
@@ -924,8 +925,11 @@ mod tests {
         assert!(cadence(HZ120, 1.0 / 49.92).is_none());
         let pal = cadence(Duration::from_millis(10), 1.0 / 49.92).unwrap();
         assert_eq!(pal.refreshes, 2);
-        // The deadline has not been measured at 60 Hz.
-        assert!(cadence(Duration::from_nanos(16_666_667), NTSC_FRAME).is_none());
+        // 60 Hz is allowed (one refresh per frame) for beam racing; the plain
+        // frame lock's deadline has not been measured there.
+        let hz60 = cadence(Duration::from_nanos(16_666_667), NTSC_FRAME).unwrap();
+        assert_eq!(hz60.refreshes, 1);
+        assert!((hz60.speed - 1.0).abs() < 0.005);
     }
 
     #[test]

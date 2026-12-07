@@ -196,3 +196,13 @@ by 1 to 2 ms every few dozen frames; the old steps kept the lead near the
 14 ms ceiling, the new ones let it settle lower at the price of more
 occasionally late strips (a displaced seam, not a wrong picture). The two
 constants `LEAD_LATE_EXTRA_US` and `LEAD_STEP_DOWN_US` hold the values.
+
+## 60 Hz displays
+
+The frame lock accepts refresh periods up to 17 ms, so a 60 Hz display runs
+NTSC at one refresh per frame (about 0.3 % fast). Racing needs nothing else:
+the strips are timed against `period`, and a frame's scan is one refresh.
+Without racing the plain lock's deadline (hand-over about one period plus
+2.5 ms before the refresh) was only measured at 120 Hz, so at 60 Hz switch
+Frame Lock off if frames stutter while racing stands by. PAL needs a 100 Hz
+display (one refresh per frame at 50 Hz is not allowed, 50 Hz > 17 ms).
