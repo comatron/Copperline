@@ -1817,7 +1817,7 @@ fn display_shader_strength_parses_and_rejects_out_of_range() -> Result<()> {
 
 #[test]
 fn display_menu_scale_parses_and_defaults_to_1x() -> Result<()> {
-    assert_eq!(parse_config("")?.menu_scale, MenuScale::Normal);
+    assert_eq!(parse_config("")?.menu_scale, MenuScale::Large);
     let cfg = parse_config(
         r#"
             [display]
@@ -5870,15 +5870,15 @@ fn audio_stem_granularity_defaults_to_none_and_parses() -> Result<()> {
 }
 
 #[test]
-fn audio_live_lead_defaults_to_150_ms_and_validates() -> Result<()> {
-    assert_eq!(parse_config("")?.audio.live_lead_ms, 150);
+fn audio_live_lead_defaults_to_40_ms_and_validates() -> Result<()> {
+    assert_eq!(parse_config("")?.audio.live_lead_ms, 40);
     assert_eq!(
         parse_config("[audio]\nlive_lead_ms = 400\n")?
             .audio
             .live_lead_ms,
         400
     );
-    assert!(parse_config("[audio]\nlive_lead_ms = 20\n").is_err());
+    assert!(parse_config("[audio]\nlive_lead_ms = 19\n").is_err());
     assert!(parse_config("[audio]\nlive_lead_ms = 5000\n").is_err());
     Ok(())
 }

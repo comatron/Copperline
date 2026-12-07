@@ -400,9 +400,8 @@ impl App {
     /// halt) publishes the idle readout immediately and re-baselines, so
     /// rates are never computed across the boundary.
     pub(super) fn update_perf_overlay(&mut self, running: bool) {
-        if !self.perf_overlay {
-            return;
-        }
+        // The counters are sampled with the overlay off too: they feed the
+        // latency log line.
         let now = Instant::now();
         if let Some(base) = &self.perf.baseline {
             if base.running == running && now.duration_since(base.at) < PERF_SAMPLE_INTERVAL {
@@ -434,7 +433,33 @@ impl App {
         };
         readout.jit_mhz = counters.jit_mhz;
         self.perf.baseline = Some(current);
-        let lines = perf_overlay_lines(&readout);
+        let mut lines = perf_overlay_lines(&readout);
+        if self.frame_lock.engaged {
+            lines.extend(self.frame_lock.schedule.overlay_line());
+        } else if self.frame_lock.enabled {
+            if let Some(reason) = self.frame_lock.aside {
+                lines.push(format!("lock off: {reason}"));
+            }
+        }
+        if running {
+            // One line a second in the log, so a run can be read afterwards.
+            self.perf.log_samples = self.perf.log_samples.wrapping_add(1);
+            if self.perf.log_samples % 2 == 0 {
+                log::info!(
+                    "latency: {} | vsync {} runahead {} asio {}f/{}Hz lead {}ms | lock {}",
+                    lines.join(", "),
+                    self.vsync,
+                    self.run_ahead_frames,
+                    crate::audio::asio_buffer_frames(),
+                    crate::audio::asio_sample_rate(),
+                    crate::audio::live_lead_ms(),
+                    self.frame_lock.diag,
+                );
+            }
+        }
+        if !self.perf_overlay {
+            return;
+        }
         if lines != self.perf.lines {
             self.perf.lines = lines;
             self.perf.revision = self.perf.revision.wrapping_add(1);
@@ -549,6 +574,101 @@ impl App {
         }
         crate::video::set_hidpi_texture(enabled);
         self.replan_main_texture();
+    }
+
+    pub(super) fn toggle_frame_lock(&mut self) {
+        let enabled = !self.frame_lock.enabled;
+        self.set_frame_lock(enabled);
+        self.machine_config.display.frame_lock = Some(enabled);
+        self.show_osd(if !enabled {
+            "Frame lock: off"
+        } else if !cfg!(target_os = "macos") {
+            "Frame lock: on (macOS only so far)"
+        } else {
+            "Frame lock: on (fullscreen, VSync, 100/120 Hz)"
+        });
+        self.request_redraw();
+    }
+
+    pub(super) fn set_frame_lock(&mut self, enabled: bool) {
+        self.frame_lock.enabled = enabled;
+        if !enabled {
+            self.frame_lock.switch_off();
+            self.emu.set_external_pacing(None);
+        }
+    }
+
+    /// The display clock and cadence the next frame is to be timed against,
+    /// or `None` while the frame lock has to stand aside.
+    pub(super) fn frame_lock_timing(
+        &mut self,
+        running: bool,
+    ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
+        let result = self.frame_lock_timing_inner(running);
+        self.frame_lock.note_reason(result.is_some());
+        result
+    }
+
+    fn frame_lock_timing_inner(
+        &mut self,
+        running: bool,
+    ) -> Option<(frame_lock::DisplayTiming, frame_lock::Cadence)> {
+        let bus = self.emu.bus();
+        let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
+        // Measured whether or not the lock is on: the auto-tune reads it too.
+        self.frame_lock.note_machine(frames, seconds);
+        if !self.frame_lock.enabled {
+            self.frame_lock.aside = Some("setting off");
+            return None;
+        }
+        let blocked = if !running {
+            Some("machine not running")
+        } else if !self.vsync {
+            Some("vsync off")
+        } else if !self.emu.paced() {
+            Some("warp or unpaced")
+        } else if !self.emu.steps_whole_frames() {
+            Some("not frame-aligned")
+        } else if self.netplay.is_some() {
+            Some("netplay")
+        } else if self.headless_capture_active() {
+            Some("capture")
+        // The deadline was measured in fullscreen on macOS; Windows
+        // composes a window and a fullscreen one the same way.
+        } else if cfg!(target_os = "macos") && !self.window_fullscreen() {
+            Some("needs fullscreen")
+        } else {
+            None
+        };
+        if blocked.is_some() {
+            self.frame_lock.aside = blocked;
+            return None;
+        }
+        let Some(render) = self.render.as_ref() else {
+            self.frame_lock.aside = Some("no window");
+            return None;
+        };
+        if render.minimized {
+            self.frame_lock.aside = Some("minimized");
+            return None;
+        }
+        if render.present_worker.is_some() {
+            self.frame_lock.aside = Some("threaded present");
+            return None;
+        }
+        let now = Instant::now();
+        if self.frame_lock.display_stale(now) {
+            let Some(display) = window_display_id(&render.window) else {
+                self.frame_lock.aside = Some("no display id");
+                return None;
+            };
+            self.frame_lock.note_display(display, now);
+        }
+        let timing = self.frame_lock.timing();
+        if timing.is_none() {
+            self.frame_lock.aside = Some(self.frame_lock.why_no_timing());
+        }
+        timing
     }
 
     pub(super) fn apply_vsync(&mut self, enabled: bool) {
@@ -1455,12 +1575,7 @@ impl App {
         } else {
             0
         };
-        let field_content = if self.netplay.is_some() {
-            let input = bitplane::RenderInput::from_bus(self.emu.bus());
-            bitplane::render_from_input(&input, &mut self.fb).content_rect
-        } else {
-            bitplane::render(self.emu.bus_mut(), &mut self.fb)
-        };
+        let field_content = bitplane::render_for_presentation(self.emu.bus_mut(), &mut self.fb);
         let geometry = self.emu.bus().frame_geometry();
         let canvas_scale = self.emu.bus().frame_canvas_scale();
         let mut next_native_fb = std::mem::take(&mut self.native_recycle_fb);
@@ -1559,4 +1674,27 @@ impl App {
         self.record_synchronous_frame();
         true
     }
+}
+
+/// The system's identifier for the display a window is on.
+#[cfg(target_os = "macos")]
+fn window_display_id(window: &Window) -> Option<u32> {
+    use winit::platform::macos::MonitorHandleExtMacOS;
+    window.current_monitor().map(|monitor| monitor.native_id())
+}
+
+/// On Windows the window handle stands for the display: the compositor
+/// reports the refresh of the monitor the window is on.
+#[cfg(windows)]
+fn window_display_id(window: &Window) -> Option<u32> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u32),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn window_display_id(_window: &Window) -> Option<u32> {
+    None
 }

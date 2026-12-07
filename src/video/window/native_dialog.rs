@@ -69,6 +69,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use super::App;
+use crate::video::ui::Panel;
 
 /// What a picker is choosing, for opening the next picker of the same kind
 /// where the last one was answered.
@@ -424,6 +425,15 @@ impl App {
             && !self.cpu_halted
             && !self.paused
             && (!self.native_pick_pending() || self.netplay.is_some())
+            && (!self.ui_holds_machine() || self.netplay.is_some())
+    }
+
+    /// The pop-up menu or the configuration screen is up. Drawing them costs
+    /// the host enough to starve a machine that keeps running behind them
+    /// (the sound stutters and the pacer slips for as long as they stay), so
+    /// the machine is held, silent, like behind a picker sheet.
+    pub(super) fn ui_holds_machine(&self) -> bool {
+        self.ui.menu_open || matches!(self.ui.panel, Some(Panel::Launcher(_)))
     }
 
     /// Collect a dismissed sheet's answer and run what was waiting on it.

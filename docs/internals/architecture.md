@@ -272,11 +272,12 @@ Copperline's emulated machine runs synchronously on the main thread inside
 winit's event loop. There is no emulation thread and no locking between CPU
 and chipset: each turn of the loop (`Emulator::step_frame`,
 `src/emulator.rs`) advances the deterministic core a frame's worth of
-emulated time, cycle-stepping the CPU and the chipset together. By default,
-the completed-frame renderer runs one frame behind on a worker thread; set
-`COPPERLINE_THREADED_RENDER=0` to use the synchronous renderer for
-comparison. A second worker presents the composed frame to the GPU
-surface (`COPPERLINE_THREADED_PRESENT=0` presents from the main thread),
+emulated time, cycle-stepping the CPU and the chipset together. The interactive
+window steps exactly one video frame at a time, renders and presents it, and
+only then waits for the next frame to come due, sampling host input after
+that wait. `COPPERLINE_THREADED_RENDER=1` moves the completed-frame renderer
+to a worker thread, at the cost of about one frame of delay. A second worker presents the composed frame to the GPU
+surface (`COPPERLINE_THREADED_PRESENT=1` enables it; the main thread presents by default in the low-latency build),
 so neither the texture upload nor the vsync wait sits in the emulation
 loop's turn. With no UI over the picture, the scaler pass samples the
 presentation buffer directly rather than a CPU copy of it.

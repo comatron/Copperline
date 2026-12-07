@@ -38,6 +38,9 @@ impl App {
     /// last-applied) machine so it reflects the current settings.
     pub fn open_launcher(&mut self) {
         self.ui.menu_open = false;
+        // Silence the live output before the screen's setup work stalls this
+        // thread, so the stall is not heard as a dropout.
+        self.suspend_live_audio_for_host_io();
         let mut state = match crate::video::launcher::MachineSetup::from_raw(&self.machine_config) {
             Ok(setup) => LauncherState::new(setup),
             Err(error) => {
@@ -1617,6 +1620,11 @@ impl App {
             cfg.audio.output_enabled,
             cfg.audio.output_device.as_deref(),
         );
+        // The sink is built with the lead, ASIO buffer and rate in force when
+        // it opens, so they have to be set from this configuration first.
+        crate::audio::set_live_lead_ms(cfg.audio.live_lead_ms);
+        crate::audio::set_asio_buffer_frames(cfg.audio.asio_buffer_frames);
+        crate::audio::set_asio_sample_rate(cfg.audio.asio_sample_rate);
         let audio: Box<dyn AudioSink> =
             crate::audio::open_output_sink(realtime, &self.audio_output)
                 .context("Audio init failed")?;
@@ -1847,6 +1855,9 @@ impl App {
             crate::config::resolve_bezel_stickers(cfg.bezel_stickers.clone());
         let sticker_error = self.reload_bezel_stickers().err();
         self.perf_overlay = crate::config::resolve_perf_overlay(cfg.perf_overlay);
+        self.set_frame_lock(cfg.frame_lock);
+        self.drop_auto_tune();
+        self.tuned_lead_ms = None;
         self.perf = PerfOverlay::default();
         self.set_tint(crate::config::resolve_tint(cfg.tint));
         crate::video::set_menu_scale(cfg.menu_scale);

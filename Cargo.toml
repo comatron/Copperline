@@ -42,11 +42,16 @@ exclude = [
     "crates/hostsocket-plugin",
     "crates/zz9k-plugin",
     "fuzz",
+    "vendor/gilrs-core",
     "target",
     "tools/bezel-preview",
 ]
 
 [features]
+# Windows only: play through an ASIO driver (`[audio] output_device = "asio"`
+# or "ASIO: name"). Building it needs LLVM's libclang; the ASIO SDK (GPLv3
+# option) is fetched by asio-sys unless CPAL_ASIO_DIR names a copy.
+asio = ["frontend", "cpal/asio"]
 default = [
     "midi",
     "frontend",
@@ -450,7 +455,9 @@ libloading = { version = "0.9", optional = true }
 # check's release page to the default browser (src/update.rs).
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
     "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Storage_FileSystem",
@@ -544,6 +551,9 @@ wat = "1"
 socket2 = "0.6"
 
 [patch.crates-io]
+# gilrs-core 0.6.8 with one change: the Windows gamepad thread reads every
+# 1 ms instead of every 8 (WGI) or 10 (XInput). See vendor/gilrs-core.
+gilrs-core = { path = "vendor/gilrs-core" }
 # pixels from CopperlineHQ's fork, branch wgpu-30: upstream c681486 plus a
 # port to wgpu 30. Two things are not in any pixels release yet:
 # - The bounded surface-acquire retry (parasyte/pixels#462). pixels 0.17.2's
@@ -558,7 +568,9 @@ socket2 = "0.6"
 # of this workspace and gets it from here, and the fuzz workspace builds
 # without the desktop frontend, so this is the only copy. Return to the
 # crates.io release once one carries both changes.
-pixels = { git = "https://github.com/CopperlineHQ/pixels", rev = "1124bce6d01cbcf2f78f8b3f7fdfc2bada02afec" }
+# Vendored copy of that fork (rev 1124bce) with one change: the swapchain may
+# queue 1 frame ahead of the display instead of 2. See vendor/pixels/src/lib.rs.
+pixels = { path = "vendor/pixels" }
 
 [lints.clippy]
 # Chipset pipeline functions take per-signal argument lists that mirror the

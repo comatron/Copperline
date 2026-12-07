@@ -88,10 +88,12 @@ struct StemWriters {
 pub struct AudioMux {
     master: Box<dyn AudioSink>,
     stems: Option<StemWriters>,
-    /// Host-output policy for speculative run-ahead frames. Kept at the
-    /// fan-out point so neither the live sink nor any offline stem observes
-    /// guest time that will immediately be rewound.
-    discard_output: bool,
+    /// Host-output policy during a run-ahead burst, kept at the fan-out
+    /// point. The master sink and the stems are gated separately: the live
+    /// device plays the frame that is put on screen, while stems stay on the
+    /// committed timeline and never observe guest time that will be rewound.
+    discard_master: bool,
+    discard_stems: bool,
 }
 
 impl AudioMux {
@@ -99,7 +101,8 @@ impl AudioMux {
         Self {
             master,
             stems: None,
-            discard_output: false,
+            discard_master: false,
+            discard_stems: false,
         }
     }
 
@@ -187,10 +190,12 @@ impl AudioMux {
     /// same value every mixed-master sink (live or `--audio-wav`) has
     /// always received. Also feeds the `master` stem writer, if enabled.
     pub fn push_master(&mut self, left: f32, right: f32) {
-        if self.discard_output {
+        if !self.discard_master {
+            self.master.push(left, right);
+        }
+        if self.discard_stems {
             return;
         }
-        self.master.push(left, right);
         if let Some(stems) = &mut self.stems {
             if let Some(writer) = &mut stems.master {
                 let _ = writer.write_sample(left);
@@ -222,12 +227,27 @@ impl AudioMux {
         self.master.runtime_status()
     }
 
+    pub fn set_live_rate(&mut self, speed: f64) {
+        self.master.set_live_rate(speed);
+    }
+
     pub fn set_live_output_suspended(&mut self, suspended: bool) {
         self.master.set_live_output_suspended(suspended);
     }
 
     pub fn set_live_output_discard(&mut self, on: bool) {
-        self.discard_output = on;
+        self.set_output_discard(on, on);
+    }
+
+    /// Gate the master sink and the stem writers independently.
+    pub fn set_output_discard(&mut self, master: bool, stems: bool) {
+        self.discard_master = master;
+        self.discard_stems = stems;
+    }
+
+    /// Whether the master sink plays to a host audio device.
+    pub fn master_is_live_device(&self) -> bool {
+        self.master.is_live_device()
     }
 
     pub fn reset_live_output_after_timeline_jump(&mut self) {
@@ -246,7 +266,7 @@ impl AudioMux {
     /// "mt32", "drivesounds") for `Source`-granularity stem capture.
     /// A no-op unless stems are enabled and this source was registered.
     pub fn push_source(&mut self, source: &'static str, left: f32, right: f32) {
-        if self.discard_output {
+        if self.discard_stems {
             return;
         }
         if let Some(stems) = &mut self.stems {
@@ -267,7 +287,7 @@ impl AudioMux {
         channel: &'static str,
         sample: f32,
     ) {
-        if self.discard_output {
+        if self.discard_stems {
             return;
         }
         if let Some(stems) = &mut self.stems {

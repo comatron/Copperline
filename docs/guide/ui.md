@@ -20,6 +20,11 @@ where some Amiga frames stay on screen for an extra refresh. VSync prevents
 tearing, but it does not make those refresh rates match or change the
 emulated machine's speed.
 
+**Video Settings -> Frame Lock** (`[display] frame_lock`, on by default) does
+bend the speed to fit: on macOS (fullscreen) or Windows with VSync on at 100 Hz or more,
+the display's refresh becomes the frame clock and input is read as late as the
+display allows. See the [configuration guide](configuration.md).
+
 On native Wayland, redraws also follow compositor frame callbacks. This
 allows the compositor to throttle a hidden window and schedule visible
 updates, including when VSync is off.
@@ -529,6 +534,19 @@ the guest. Overlay panels remain modal: their keys and clicks stay in the UI.
   inactive. The start-up value is `[emulation] run_ahead_frames` or
   `--run-ahead`; the full compatibility list is in
   [Configuration](configuration.md).
+- **Latency Auto-Tune** (hidden for now; `SHOW_LATENCY_AUTO_TUNE` in `src/video/menu.rs` offers it again): finds the tightest settings this computer sustains.
+  Start it while the program you play is running with sound, leave the window
+  alone for about two minutes, and choose the row again to cancel. It first
+  tries run-ahead from 1 frame upwards, accepting a depth while emulating and
+  rendering stay within 65% of the frame period (99th percentile), and then
+  audio leads of 40, 35, 30, 25 and 20 ms (upwards to 100 ms if 40 already
+  drops out), 15 seconds each. It keeps the deepest run-ahead that fits, but
+  no more than 2 frames, since past a program's own input delay run-ahead
+  shows as jumps (try 1 or Off if motion stutters), and the shortest lead
+  without dropouts plus 5 ms. The result is shown on screen and saved like
+  other menu settings. It judges only the load it saw: a heavier scene can
+  still drop out, so run it during a busy one. With sound disabled it tests
+  run-ahead alone; where run-ahead is unavailable it tests the lead alone.
 
 ### Audio Settings
 
@@ -663,6 +681,8 @@ the guest. Overlay panels remain modal: their keys and clicks stay in the UI.
   but can tear. It takes effect immediately and leaves the emulation speed
   unchanged. The choice carries into **Machine Configuration...** when
   saving a config, as `[display] vsync`.
+- **Frame Lock** times frames against the display refresh (on by default,
+  macOS fullscreen or Windows, at 100/120 Hz), saved as `[display] frame_lock`.
 
 ### Input Settings
 
@@ -1837,6 +1857,11 @@ Mapping...** item (see [](#input-mapping)). A held fire button can also be
 turned into a pulse train with the **Autofire** item or `[input]
 autofire_hz`.
 
+Live controllers are read as the host reports them. macOS and Linux deliver
+changes as events; on Windows the controller interface has to be asked, and
+Copperline asks every millisecond. How often the controller itself reports over
+USB or Bluetooth is up to the device and its driver.
+
 (gamepad-calibration)=
 ## Gamepad calibration
 
@@ -1985,3 +2010,5 @@ for that, and for writing the `[keyboard]` table by hand.
 Saved maps live next to the gamepad calibrations, in
 `~/Documents/Copperline/keymap.toml` (same per-platform locations as above).
 Deleting the file restores the defaults.
+
+While the pop-up menu or the configuration screen is up, the machine is held and silent, so drawing them cannot starve the sound.

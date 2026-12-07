@@ -6930,6 +6930,10 @@ impl Bus {
         self.paula.set_live_audio_suspended(suspended);
     }
 
+    pub fn set_live_audio_rate(&mut self, speed: f64) {
+        self.paula.set_live_audio_rate(speed);
+    }
+
     pub fn set_live_audio_discard(&mut self, on: bool) {
         self.paula.set_live_audio_discard(on);
     }

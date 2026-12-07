@@ -174,7 +174,7 @@ range checks as the equivalent TOML fields:
 | `--window-scale SCALE` | `[display] window_scale` | initial window width and height multiplier, 0.5-4.0 (default 1) |
 | `--show-status-bar` / `--hide-status-bar` | `[display] status_bar` | status bar at start (default shown) |
 | `--perf-overlay` | `[display] perf_overlay` | show performance overlay at start |
-| `--menu-scale SIZE` | `[display] menu_scale` | size of the pop-up menu: `1x` (default) or `2x` |
+| `--menu-scale SIZE` | `[display] menu_scale` | size of the pop-up menu: `1x` or `2x` (default) |
 | `--rtc-time TIME` | `[machine] rtc_time` | seed battery clock with Unix seconds or `"YYYY-MM-DD HH:MM[:SS]"` |
 | `--rtc-frozen` | `[machine] rtc_frozen` | stop seeded clock at `--rtc-time` exactly |
 | `--audio` / `--noaudio` | `[audio] output_enabled` | enable (default) or disable real-time audio |
@@ -606,7 +606,7 @@ bundled AROS ROM like every other, and Commodore's A500/A2000 Kickstarts
 power_on = true            # false = start powered off at the test screen
 auto_launch = false        # true = the launcher runs this file at once
 pacing_budget = "cycles"   # "cycles" (hardware-accurate) or "instructions"
-realtime_priority = false  # true = raise the pacer/audio thread priority
+realtime_priority = true   # true = raise the pacer/audio thread priority
 warp_speed = "max"         # turbo limit: "2x", "4x", "8x", "16x", or "max"
 warp_input_yield = true    # warp drops to real time while you hold keys/buttons
 warp_boot = false          # warp the boot until storage goes idle
@@ -617,7 +617,7 @@ uaelib_files = false       # opt-in file helpers, below the --run directory
 rewind = false             # true = record rewind history from power-on
 rewind_budget_mb = 256     # host memory the rewind history may hold
 rewind_interval_frames = 25 # emulated frames per rewind step
-run_ahead_frames = 0       # run-ahead input-latency reduction, 0..4 (0 = off)
+run_ahead_frames = 0       # run-ahead input-latency reduction, 0..4 (0 = off, the default)
 ```
 
 The deterministic cycle-driven core is the only emulation timing. It is
@@ -726,9 +726,11 @@ carried no information.)
 - `run_ahead_frames` reduces input latency in compatible windowed sessions.
   Each refresh commits one ordinary frame, snapshots the machine, executes
   the requested number of future frames, presents the last future image, and
-  restores the snapshot. Audio, serial output, and control events come only
-  from the committed frame; speculative output is discarded. The committed
-  machine timeline is therefore unchanged. This costs one whole-machine
+  restores the snapshot. A live audio device plays the presented frame, so
+  run-ahead does not push the sound behind the picture (a sound that a new
+  input changes can click once as the prediction is corrected). Serial
+  output, control events and stem files come only from the committed frame.
+  The committed machine timeline is therefore unchanged. This costs one whole-machine
   snapshot per refresh and roughly `(run_ahead_frames + 1)`x realtime host
   performance, so start at 1 and raise it only while the performance overlay
   shows comfortable headroom. Large values also skip visible intermediate
@@ -745,7 +747,7 @@ carried no information.)
   CDs, hard-drive, PCMCIA, physical host-disk, and host-directory storage,
   host networking or plugin boards, MHI decoding, and a live or persistent
   RTC/NVRAM. Offline WAV and stem capture are supported:
-  speculative audio is discarded at the mixer before any sink receives it.
+  they receive the committed frames only.
   The **Run Ahead** item under Emulation Settings adjusts the level live and
   reports the current blocking reason.
   `--run-ahead FRAMES` overrides the config for one run.
@@ -1331,7 +1333,7 @@ bezel = "off"         # monitor front: "off" (default), "1084", or "classic"
 # bezel_stickers = "stickers"  # folder of PNG stickers for the bezel (default: none)
 perf_overlay = false  # show the performance overlay at start (default false)
 tint = "none"         # "none" (default), "bw", "green", "amber", or "sepia"
-menu_scale = "1x"     # size of the pop-up menu: "1x" (default) or "2x"
+menu_scale = "2x"     # size of the pop-up menu: "1x" or "2x" (default)
 full_screen = false   # open borderless fullscreen at start (default false)
 maximized = false     # maximize with title bar and desktop taskbar (default false)
 monitor = "auto"      # host display: auto, primary, one-based number, or exact name
@@ -1341,6 +1343,7 @@ window_scale = 1.0    # initial window width and height multiplier, 0.5-4.0
 status_bar = true     # show the status bar at start (default true)
 track_display = "track"  # floppy counter: "track" (default) or "cylinder" (CYL.SIDE)
 vsync = true          # synchronize desktop presentation to vblank (default true)
+frame_lock = true     # time frames against the display refresh (macOS, Windows; default true, see below)
 hidpi_texture = true  # draw the presentation texture at device-pixel density (default true)
 ```
 
@@ -1360,6 +1363,18 @@ choice carries into the configuration screen when saving a config. Headless
 captures and the browser frontend are unaffected. Roughly 50 Hz PAL output
 can still show an uneven cadence on fixed 60 Hz or 120 Hz displays: VSync
 does not make those refresh rates match.
+
+`frame_lock` (**Video Settings -> Frame Lock**) reads input and computes each
+frame as late as the display allows, instead of computing it early and letting
+it wait for a refresh. It makes the display's refresh the frame clock, so it
+engages only where that can be exact: on macOS (fullscreen) or Windows (the
+compositor's refresh clock), with `vsync` on, at 100 Hz or more, with a whole number of refreshes per emulated frame within
+2 % (NTSC on 120 Hz, PAL on 100 Hz). While engaged the machine runs at the
+display's rate (NTSC at 60 fields per second, 0.3 % fast) and live audio is
+resampled to match. Warp, netplay, `[cpu] speed = "fastest"` and anything else
+that is not met releases it. The performance overlay then adds a line, `lock N
+ms late M`: the time from reading input to the refresh the frame is meant for,
+and the frames handed over too late since the lock engaged.
 
 `hidpi_texture` decides the resolution of the texture the window is drawn
 from. On (the default) it follows the display's device-pixel density, so a
@@ -1752,7 +1767,7 @@ menu's *Screen Tint* item changes the tint live, and the change is
 *A/V & Emu* tab (*Video* category) has a *Screen tint* row for the same.
 `COPPERLINE_TINT=bw|green|...` overrides the config for a single run.
 
-`menu_scale` draws the pop-up menu at `"1x"` (the default) or `"2x"` -- the
+`menu_scale` draws the pop-up menu at `"1x"` or `"2x"` (the default) -- the
 whole menu, rows and text together.
 *Video Settings -> Menu Size* changes it live
 ([remembered like any menu setting](ui.md#menu-settings-persist)),
@@ -1839,14 +1854,14 @@ Saved auto-launch configurations use these window preferences too. Changing
 `window_scale` by running a configuration from Debug applies the new size when
 returning to Play, leaving the inspector workspace at its current size.
 
-Rendering completed frames uses a worker thread by default so emulation can
-advance while the previous frame is painted. The worker is an implementation
-detail of presentation: screenshots, frame dumps, and recordings wait for
-the exact frame they save. `COPPERLINE_THREADED_RENDER=0` forces the old
-synchronous render path for comparison. Presenting the composed frame --
+This low-latency build renders each completed frame before presenting it.
+`COPPERLINE_THREADED_RENDER=1` renders on a worker thread instead, which
+adds about a frame of delay; screenshots, frame dumps, and recordings wait
+for the exact frame they save either way. Presenting the composed frame --
 the texture upload, the GPU passes and the wait for the display's vsync --
 runs on a second worker, so the main thread's redraw ends at hand-off;
-`COPPERLINE_THREADED_PRESENT=0` presents from the main thread instead.
+`COPPERLINE_THREADED_PRESENT=1` turns that worker on; it is off by default in
+the low-latency build, because the frame lock needs main-thread presentation.
 
 (custom-wgsl-shaders)=
 ### Custom WGSL shaders
@@ -1965,7 +1980,9 @@ channel_mode = "stereo"     # "stereo" (default) or "mono"
 stereo_separation = 100     # 0-100; 100 = hardware panning, 0 = mono
 audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off"
 # stem_granularity = "master,source"  # default --audio-stems-mode; see below
-# live_lead_ms = 150        # sound kept ahead of the output device, 50-1000; see below
+# asio_buffer_frames = 64  # ASIO buffer in frames, 16-8192 (default 64; 0 = driver setting)
+# asio_sample_rate = 96000 # ASIO rate in Hz (0 = driver setting)
+# live_lead_ms = 40         # sound kept ahead of the output device, 20-1000; see below
 ```
 
 The drive sounds are generated from scratch: motor hum with spin-up/down
@@ -2033,6 +2050,21 @@ not change the emulated audio and are not stored in save states. The matching
 CLI flags are `--audio-device`, `--audio-channel-mode`, and
 `--audio-stereo-separation`; `--list-audio-devices` prints the device names.
 
+On Windows, a build with the `asio` cargo feature (`cargo build --release
+--features asio`) can also play through an ASIO driver, bypassing the Windows
+mixer. The drivers appear in the device list as `ASIO: <driver name>`;
+`output_device = "asio"` takes the first one, and `"ASIO: focusrite"` the
+first whose name contains the rest. `asio_buffer_frames` (for example 64)
+and `asio_sample_rate` (for example 96000) ask the driver for that buffer and
+rate, as a DAW does; both are also in the Audio Settings menu once an ASIO
+driver is listed, and 0 keeps what the driver's control panel has set. Then
+lower `live_lead_ms` as far as the sound stays clean. A driver that cannot be opened
+(or a build without ASIO) falls back to the system default output. Building
+needs LLVM's `libclang`; the ASIO SDK, used under its GPLv3 option, is
+downloaded during the build unless `CPAL_ASIO_DIR` points at an unpacked copy
+(use that if the automatic download fails to unpack). ASIO is a
+trademark of Steinberg Media Technologies GmbH.
+
 `audio_filter` (also accepted as `filter`) controls Paula's analogue
 low-pass filter, the one a post-A1000 Amiga switches with the same CIA-A
 line that drives the power LED. `"auto"` (the default) lets the guest engage
@@ -2059,7 +2091,9 @@ It has no effect without `--audio-stems DIR` on the command line.
 ### Live output lead
 
 `live_lead_ms` is how much sound the live output keeps queued ahead of the
-host's audio device, 50 to 1000 milliseconds (default 150). The real-time
+host's audio device, 20 to 1000 milliseconds (default 40 in this
+low-latency build, 150 upstream; the menu's
+[Latency Auto-Tune](ui.md) measures and saves it). The real-time
 pacer runs the machine that far ahead of the wall clock, playback starts
 once that much is queued, and the sound stops when the queue runs dry
 until it holds that much again, so the lead is how long the machine may
@@ -2067,7 +2101,9 @@ run slower than real time before the sound breaks up. A backlog past twice
 the lead (the machine catching up after a stall) is trimmed back to it,
 and the pacer's own catch-up limit grows with the lead. The picture is
 shown as the machine makes it, so it runs ahead of the sound by the lead,
-which is why the default is short: for a machine that runs near the
+which is why the default is short. If the sound crackles, raise it to `60`
+or `80`. On macOS the emulator also asks the audio device for a buffer of
+128 frames. For a machine that runs near the
 host's limit (a Video Toaster with its Flyer playing a project, a
 transition under way) `400` keeps the sound continuous through a second
 or two of lost ground, at the cost of the sound trailing the picture by

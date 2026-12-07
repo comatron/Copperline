@@ -1198,6 +1198,10 @@ impl Paula {
         (self.output_volume * 100.0).round().clamp(0.0, 100.0) as u8
     }
 
+    pub fn set_live_audio_rate(&mut self, speed: f64) {
+        self.audio.set_live_rate(speed);
+    }
+
     pub fn live_audio_output_lead_seconds(&self) -> f64 {
         self.audio.live_output_lead_seconds()
     }
@@ -1212,6 +1216,11 @@ impl Paula {
 
     pub fn set_live_audio_discard(&mut self, on: bool) {
         self.audio.set_live_output_discard(on);
+    }
+
+    /// Gate the live master sink and the stem writers independently.
+    pub fn set_audio_discard(&mut self, master: bool, stems: bool) {
+        self.audio.set_output_discard(master, stems);
     }
 
     pub fn reset_live_audio_after_timeline_jump(&mut self) {

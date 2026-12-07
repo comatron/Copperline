@@ -384,6 +384,26 @@ impl TryFrom<RawConfig> for Config {
                     defaults.audio.live_lead_ms
                 }
             },
+            asio_buffer_frames: match raw.audio.asio_buffer_frames {
+                None => defaults.audio.asio_buffer_frames,
+                Some(v) if v == 0 || (16..=8192).contains(&v) => v,
+                Some(v) => {
+                    errors.push(anyhow!(
+                        "[audio] asio_buffer_frames must be 0 or 16-8192, got {v}"
+                    ));
+                    0
+                }
+            },
+            asio_sample_rate: match raw.audio.asio_sample_rate {
+                None => 0,
+                Some(v) if v == 0 || (8_000..=384_000).contains(&v) => v,
+                Some(v) => {
+                    errors.push(anyhow!(
+                        "[audio] asio_sample_rate must be 0 or 8000-384000, got {v}"
+                    ));
+                    0
+                }
+            },
         };
         let (floppy, floppy_connected, floppy_playlists) =
             parse_floppy(raw.floppy, defaults.floppy_connected)?;
@@ -466,6 +486,7 @@ impl TryFrom<RawConfig> for Config {
         };
         let perf_overlay = raw.display.perf_overlay.unwrap_or(defaults.perf_overlay);
         let vsync = raw.display.vsync.unwrap_or(defaults.vsync);
+        let frame_lock = raw.display.frame_lock.unwrap_or(defaults.frame_lock);
         let hidpi_texture = raw.display.hidpi_texture.unwrap_or(defaults.hidpi_texture);
         let tint = match raw.display.tint.as_deref() {
             None => defaults.tint,
@@ -1702,6 +1723,7 @@ impl TryFrom<RawConfig> for Config {
             bezel_stickers,
             perf_overlay,
             vsync,
+            frame_lock,
             hidpi_texture,
             tint,
             menu_scale,

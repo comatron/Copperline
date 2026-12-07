@@ -98,7 +98,7 @@ pacing_budget = "cycles"
 # rtprio rlimit, CAP_SYS_NICE, or root) and is otherwise declined without
 # failing the run. The COPPERLINE_REALTIME_PRIORITY env var overrides this for
 # one run (set it to 0/false/off to force it off).
-# realtime_priority = false
+# realtime_priority = true
 
 # Default speed of Warp Speed (turbo) mode. With VSync enabled,
 # emulating one frame per presented frame would pin warp to the host
@@ -867,7 +867,7 @@ video = "PAL"
 # track_display: what the status bar's floppy counter reads. "track"
 # (default) is the track number; "cylinder" is CYL.SIDE, e.g. 40.1 for
 # track 81. Video Settings -> Track Display changes it live.
-# menu_scale: how large the pop-up menu is drawn. "1x" (default) or "2x";
+# menu_scale: how large the pop-up menu is drawn. "1x" or "2x" (default);
 # also --menu-scale, and Video Settings -> Menu Size changes it live.
 # vsync: synchronize desktop presentation to vblank (default true).
 # Video Settings -> VSync changes it live. Off may reduce latency but can
@@ -894,7 +894,7 @@ video = "PAL"
 # bezel_stickers = "/data/amiga/stickers"
 # perf_overlay = false
 # tint = "none"
-# menu_scale = "1x"
+# menu_scale = "2x"
 # full_screen = false
 # maximized = false
 # monitor = "auto"
@@ -904,6 +904,12 @@ video = "PAL"
 # status_bar = true
 # track_display = "track"
 # vsync = true
+#
+# frame_lock: time each frame against the display's refresh, so input is read
+# as late as the display allows (default true). Engages on macOS (fullscreen) and
+# Windows, vsync on, at 100 Hz or more with a matching frame rate (NTSC at 120 Hz, PAL
+# at 100 Hz); the machine then runs at the display's rate (NTSC 0.3 % fast).
+# frame_lock = true
 # hidpi_texture = true
 
 # [recording] -- animated clip and video recording settings.
@@ -960,7 +966,8 @@ floppy_sounds_volume = 100
 
 # Host audio output device, matched by a case-insensitive substring against
 # the names `--list-audio-devices` prints (also set with `--audio-device`).
-# Commented out / omitted uses the system default output.
+# Commented out / omitted uses the system default output. A Windows build with
+# the "asio" cargo feature also takes "asio" or "ASIO: part of a driver name".
 # output_device = "External Headphones"
 
 # Whether live audio output is produced at all. Set false for no sound (the
@@ -994,7 +1001,9 @@ floppy_sounds_volume = 100
 # than real time before the sound stops and restarts. A machine near the
 # host's limit (a Video Toaster with the Flyer playing a project) is
 # smoother with 400; the sound then trails the picture by that much.
-# live_lead_ms = 150
+# live_lead_ms = 40
+# asio_buffer_frames = 64   # ASIO device buffer in frames (0 = driver setting)
+# asio_sample_rate = 96000  # ASIO sample rate in Hz (0 = driver setting)
 
 
 # Host input preferences.

@@ -427,6 +427,10 @@ pub struct Config {
     /// Synchronise desktop presentation to vblank (`[display] vsync`).
     /// Enabled by default; independent of the emulator's real-time pacing.
     pub vsync: bool,
+    /// Time each frame against the display's refresh so input is sampled as
+    /// late as possible (`[display] frame_lock`, default true). Engages on
+    /// macOS (fullscreen) and Windows with vsync at 100 Hz or more.
+    pub frame_lock: bool,
     /// Draw the window's presentation texture at the display's
     /// device-pixel density (`[display] hidpi_texture`, default true), so
     /// a 200% (Retina) window is fed a 2x texture. `false` draws it at
@@ -2110,6 +2114,10 @@ pub struct AudioConfig {
     /// device, 50-1000: how long the machine may fall behind real time
     /// before the sound stops. The default is `audio::DEFAULT_LIVE_LEAD_MS`.
     pub live_lead_ms: u32,
+    /// ASIO device buffer in frames; 0 keeps the driver's own setting.
+    pub asio_buffer_frames: u32,
+    /// ASIO sample rate in Hz; 0 keeps the driver's own setting.
+    pub asio_sample_rate: u32,
 }
 
 impl Default for AudioConfig {
@@ -2125,6 +2133,8 @@ impl Default for AudioConfig {
             filter: AudioFilterMode::Auto,
             stem_granularity: None,
             live_lead_ms: crate::audio::DEFAULT_LIVE_LEAD_MS,
+            asio_buffer_frames: 64,
+            asio_sample_rate: 0,
         }
     }
 }
@@ -3000,7 +3010,7 @@ impl Default for Config {
                 power_on: true,
                 auto_launch: false,
                 pacing_budget: PacingBudget::Cycles,
-                realtime_priority: false,
+                realtime_priority: true,
                 warp_speed: WarpSpeed::default(),
                 warp_input_yield: true,
                 warp_boot: false,
@@ -3095,9 +3105,10 @@ impl Default for Config {
             bezel_stickers: None,
             perf_overlay: false,
             vsync: true,
+            frame_lock: true,
             hidpi_texture: true,
             tint: Tint::None,
-            menu_scale: MenuScale::Normal,
+            menu_scale: MenuScale::Large,
             window_scale: 1.0,
             window_title: None,
             full_screen: false,

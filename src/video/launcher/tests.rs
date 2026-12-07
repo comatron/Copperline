@@ -6800,3 +6800,12 @@ fn hard_drive_timing_left_alone_keeps_each_section_and_drive_as_written() {
     }
     panic!("the [[drive_profile]] was never offered");
 }
+
+#[test]
+fn the_live_audio_lead_survives_run_and_save() {
+    let mut raw = crate::config::RawConfig::default();
+    raw.audio.live_lead_ms = Some(80);
+    let setup = super::MachineSetup::from_raw(&raw).unwrap();
+    assert_eq!(setup.to_raw().audio.live_lead_ms, Some(80));
+    assert_eq!(setup.build_config().unwrap().audio.live_lead_ms, 80);
+}

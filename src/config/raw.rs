@@ -347,6 +347,7 @@ impl RawConfig {
         );
         take(&mut self.display.scaling, &overlay.display.scaling);
         take(&mut self.display.vsync, &overlay.display.vsync);
+        take(&mut self.display.frame_lock, &overlay.display.frame_lock);
         take(&mut self.display.autocrop, &overlay.display.autocrop);
         take(&mut self.display.menu_scale, &overlay.display.menu_scale);
         take(&mut self.display.shader, &overlay.display.shader);
@@ -400,6 +401,15 @@ impl RawConfig {
             &overlay.emulation.warp_input_yield,
         );
         take(&mut self.floppy.speed, &overlay.floppy.speed);
+        take(&mut self.audio.live_lead_ms, &overlay.audio.live_lead_ms);
+        take(
+            &mut self.audio.asio_buffer_frames,
+            &overlay.audio.asio_buffer_frames,
+        );
+        take(
+            &mut self.audio.asio_sample_rate,
+            &overlay.audio.asio_sample_rate,
+        );
         take(&mut self.display.status_bar, &overlay.display.status_bar);
         take(
             &mut self.display.perf_overlay,
@@ -527,6 +537,9 @@ pub(crate) struct RawDisplay {
     /// Synchronise desktop presentation to vblank (default true).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) vsync: Option<bool>,
+    /// Time frames against the display's refresh (default false).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) frame_lock: Option<bool>,
     /// Draw the presentation texture at the display's device-pixel
     /// density (default true); false draws it at canvas resolution.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1810,6 +1823,12 @@ pub(crate) struct RawAudio {
     /// Milliseconds of sound kept ahead of the host's output device.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) live_lead_ms: Option<u32>,
+    /// ASIO device buffer in frames (0 = the driver's own setting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) asio_buffer_frames: Option<u32>,
+    /// ASIO sample rate in Hz (0 = the driver's own setting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) asio_sample_rate: Option<u32>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]

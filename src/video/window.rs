@@ -848,6 +848,8 @@ struct PerfOverlay {
     /// Bumped whenever `lines` changes so `MainRedrawState` repaints.
     revision: u64,
     baseline: Option<PerfBaseline>,
+    /// Samples taken, to log every second one.
+    log_samples: u32,
 }
 
 /// What the newest clip-ring frame was built from: the presentation
@@ -1832,6 +1834,15 @@ pub struct App {
     perf_overlay: bool,
     /// Live desktop vsync preference, also used when recreating the surface.
     vsync: bool,
+    /// Frame timing against the display's refresh (`[display] frame_lock`).
+    frame_lock: frame_lock::FrameLock,
+    /// A latency auto-tune in progress.
+    auto_tune: Option<auto_tune::AutoTune>,
+    /// The live audio lead an auto-tune settled on, to be kept.
+    tuned_lead_ms: Option<u32>,
+    /// Whether the menu or configuration screen was holding the machine on
+    /// the last pass of the loop.
+    ui_held: bool,
     /// The overlay's formatted lines and sampling baseline.
     perf: PerfOverlay,
     /// Screen tint in effect ([display] tint). Presentation only, applied
@@ -2668,6 +2679,10 @@ enum PresentBack {
         picture: Option<Vec<u32>>,
     },
 }
+
+/// Longest single nap while waiting for the next frame-aligned step, and so
+/// the longest a pending redraw or host event waits on the pacer.
+const FRAME_WAIT_NAP: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// Frames the worker may hold at once: the one it is presenting and the
 /// next, composed while it waits on vsync. A third redraw waits.
@@ -3571,6 +3586,12 @@ impl App {
             bezel_stickers_path: bezel_stickers,
             perf_overlay,
             vsync,
+            auto_tune: None,
+            tuned_lead_ms: None,
+            ui_held: false,
+            frame_lock: frame_lock::FrameLock::new(
+                machine_config.display.frame_lock.unwrap_or(true),
+            ),
             perf: PerfOverlay::default(),
             tint,
             tint_lut: tint_lut(tint),
@@ -6303,6 +6324,9 @@ impl ApplicationHandler for App {
                 self.apply_surface_size(size);
             }
             WindowEvent::RedrawRequested => {
+                self.frame_lock
+                    .schedule
+                    .mark(1, crate::timebase::Instant::now());
                 self.resync_surface_size();
                 if self.render.as_ref().is_some_and(|r| r.minimized) {
                     return;
@@ -6914,6 +6938,9 @@ impl ApplicationHandler for App {
                             PresentPass::Plain
                         };
                         let mut draws = layout.draws();
+                        self.frame_lock
+                            .schedule
+                            .mark(2, crate::timebase::Instant::now());
                         let picture = (picture_on_gpu || worker_copy).then(|| {
                             if picture_on_gpu {
                                 let map = picture_map(
@@ -6995,6 +7022,9 @@ impl ApplicationHandler for App {
                                 // thread on vsync; the fastest-mode governor
                                 // must not mistake that for frontend load.
                                 let present_started = Instant::now();
+                                self.frame_lock
+                                    .schedule
+                                    .present_starting(crate::timebase::Instant::now());
                                 let result = match &mut capture {
                                     Ok(capture) => present_job(
                                         gpu,
@@ -7008,6 +7038,9 @@ impl ApplicationHandler for App {
                                     }
                                 };
                                 self.emu.note_frontend_wait(present_started.elapsed());
+                                self.frame_lock
+                                    .schedule
+                                    .presented(crate::timebase::Instant::now());
                                 if let Err(e) = &result {
                                     log_present_error(e);
                                 }
@@ -7171,6 +7204,17 @@ impl ApplicationHandler for App {
         // looking at.
         let picking = self.native_pick_pending();
         let running = self.machine_advances();
+        // Entering or leaving the held state mutes or unmutes the sound, and
+        // leaving it resumes pacing from now rather than chasing the pause.
+        let held = self.ui_holds_machine();
+        if held != self.ui_held {
+            self.ui_held = held;
+            if held {
+                self.sync_live_audio_suspension();
+            } else {
+                self.finish_host_io_pause();
+            }
+        }
         // While a transient overlay is up, keep the loop awake (and, when
         // the machine is paused/off, request repaints) so the message
         // fades on schedule instead of freezing on the last drawn frame.
@@ -7301,6 +7345,57 @@ impl ApplicationHandler for App {
         if osd_active && !running {
             self.request_redraw();
         }
+        // Frame-aligned pacing: the previous pass returned right after
+        // emulating a frame so it could be presented at once. Its wait is
+        // served here, ahead of input sampling, in short naps that keep the
+        // event loop delivering redraws and host input meanwhile.
+        let locked = self.frame_lock_timing(running && !calibrating);
+        self.emu
+            .set_external_pacing(locked.map(|(_, cadence)| cadence.speed));
+        if let Some((timing, cadence)) = locked {
+            // The display is the frame clock: wait for the planned start, so
+            // the input sampled below is as fresh as the deadline allows.
+            if !self.frame_lock.engaged {
+                self.frame_lock.engaged = true;
+                info!(
+                    "frame lock: engaged, {:.2} Hz display, {} refreshes per frame, speed {:.4}",
+                    1.0 / timing.period.as_secs_f64(),
+                    cadence.refreshes,
+                    cadence.speed
+                );
+            }
+            let now = crate::timebase::Instant::now();
+            let plan = self.frame_lock.schedule.plan(now, timing, cadence);
+            // Block for no longer than the last millisecond, so keys arriving
+            // meanwhile are still delivered ahead of this frame.
+            let wait = plan.start.saturating_duration_since(now);
+            if wait > FRAME_WAIT_NAP {
+                std::thread::sleep((wait - FRAME_WAIT_NAP / 2).min(FRAME_WAIT_NAP));
+                return;
+            }
+            frame_lock::wait_until(plan.start);
+            self.frame_lock
+                .schedule
+                .begin(crate::timebase::Instant::now());
+            if let Some(line) = self
+                .frame_lock
+                .schedule
+                .log_line(crate::timebase::Instant::now())
+            {
+                info!("{line}");
+            }
+        } else if self.frame_lock.engaged {
+            self.frame_lock.disengage();
+        }
+        if running && self.netplay.is_none() && !calibrating {
+            if let Some(wait) = self.emu.pacing_wait() {
+                if wait > FRAME_WAIT_NAP {
+                    std::thread::sleep(FRAME_WAIT_NAP);
+                    return;
+                }
+                self.emu.pace_pending();
+            }
+        }
         if calibrating {
             // Feed raw pad input to the calibration session instead of the
             // emulated port-2 joystick, releasing anything already held.
@@ -7345,11 +7440,19 @@ impl ApplicationHandler for App {
         // frame must be rendered, so warp's output frame-skip burst must not
         // apply there.
         let headless_capture = self.headless_capture_active();
+        // Headless captures keep the reproducible CPU-budget quantum, and
+        // netplay steps its own frames.
+        self.emu
+            .set_frame_aligned(!headless_capture && self.netplay.is_none());
         // A completed run-ahead burst renders its future frame before the
         // anchor is restored. Suppress the generic post-step render in that
         // case or it would immediately replace the future image with the
         // rewound anchor.
         let mut runahead_presented = false;
+        // What this pass spends emulating and rendering, for the auto-tune.
+        let work_started = Instant::now();
+        // Set where a run-ahead burst ends, before its pacing sleep.
+        let mut pass_work: Option<std::time::Duration> = None;
         // Run one scheduler quantum. Rebuild the host framebuffer only
         // when Agnus has crossed into a new frame; the expensive renderer
         // reconstructs a completed hardware frame, not an instruction slice.
@@ -7368,9 +7471,9 @@ impl ApplicationHandler for App {
             // Run-ahead retires one extra speculative frame per configured
             // level on top of the presented frame: input sampled this pass
             // lands up to that many frames earlier relative to what is on
-            // screen. The committed anchor supplies audio and host output;
-            // later frames are silent speculation, with only the last image
-            // presented before the anchor snapshot restores machine state.
+            // screen. The committed anchor supplies host output; later frames
+            // are speculation, with only the last one shown and heard before
+            // the anchor snapshot restores machine state.
             if self.netplay.is_some() {
                 if let Err(error) = self.step_netplay() {
                     error!("netplay stopped: {error:#}");
@@ -7397,6 +7500,10 @@ impl ApplicationHandler for App {
                 loop {
                     let speculative = runahead > 0 && frames_done > 0;
                     self.emu.set_runahead_speculative(speculative);
+                    if runahead > 0 {
+                        self.emu
+                            .route_runahead_audio(frames_done + 1 == total_frames);
+                    }
                     #[cfg(feature = "control")]
                     let step = self.control_step_frame();
                     #[cfg(not(feature = "control"))]
@@ -7413,6 +7520,9 @@ impl ApplicationHandler for App {
                         self.control_emit_events();
                     }
                     frames_done += 1;
+                    self.frame_lock
+                        .schedule
+                        .step_done(crate::timebase::Instant::now());
                     if runahead > 0 && frames_done == 1 {
                         anchor_end_seconds = Some(self.emu.bus().emulated_seconds());
                         match self.emu.runahead_snapshot() {
@@ -7475,6 +7585,11 @@ impl ApplicationHandler for App {
                         // Rendering must finish while the future Bus is still
                         // live. The worker otherwise races the restore and the
                         // generic renderer below can present the anchor instead.
+                        // The rewind makes frame numbers repeat, so a change
+                        // of run-ahead depth must not look like a frame that
+                        // is already on screen.
+                        self.last_rendered_emulated_frame = None;
+                        self.last_submitted_render_frame = None;
                         runahead_presented = self.finish_render_for_current_frame();
                         if !runahead_presented {
                             error!("run-ahead disabled: speculative frame was not renderable");
@@ -7489,12 +7604,17 @@ impl ApplicationHandler for App {
                     );
                     // Include snapshot, render, and restore cost in the same
                     // display-period budget by pacing last against the anchor.
+                    // The pacing sleep below is idle time, not work.
+                    pass_work = Some(work_started.elapsed());
                     if let Some(anchor_end) = anchor_end_seconds {
                         self.emu.pace_runahead_burst(anchor_end);
                     }
                 }
             }
             self.refresh_tool_windows_paced(event_loop);
+            self.frame_lock
+                .schedule
+                .mark(0, crate::timebase::Instant::now());
             // A disk swapped by hand in a bridged bay is the one media change
             // no menu or drop initiated, so its message is raised here from
             // the drive's own report -- the same style an image insert or
@@ -7551,6 +7671,7 @@ impl ApplicationHandler for App {
         // emulator is not advancing, so there is no new frame to show.
         let rendered =
             self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
+        self.tick_auto_tune(running, pass_work.unwrap_or_else(|| work_started.elapsed()));
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
         self.poll_clip_save();
@@ -8087,6 +8208,10 @@ impl App {
         let bus = self.emu.bus();
         raw.emulation.rewind = Some(self.rewind_armed);
         raw.emulation.run_ahead_frames = Some(self.run_ahead_frames);
+        raw.display.frame_lock = Some(self.frame_lock.enabled);
+        raw.audio.live_lead_ms = self.tuned_lead_ms;
+        raw.audio.asio_buffer_frames = Some(crate::audio::asio_buffer_frames());
+        raw.audio.asio_sample_rate = Some(crate::audio::asio_sample_rate());
         raw.emulation.warp_speed = Some(self.warp_speed.label().to_ascii_lowercase());
         raw.emulation.warp_input_yield = Some(self.warp_yields_to_input);
         raw.floppy.speed = Some(bus.floppy.speed_percent());
@@ -8987,8 +9112,10 @@ use app_media::DropTarget;
 use app_nav::{cycle_hold_delay, PadNav};
 use native_dialog::{PickDir, PickRequest};
 mod adapter;
+mod app_auto_tune;
 mod app_panels;
 mod app_session;
+mod auto_tune;
 mod bezel;
 mod card_monitors;
 mod console;
@@ -9001,6 +9128,7 @@ mod drag_pointer;
 mod egui_debugger;
 mod egui_overlay;
 mod egui_paint;
+mod frame_lock;
 #[cfg(feature = "gdb")]
 mod gdb;
 mod host_input;

@@ -38,6 +38,10 @@ pub enum MenuAction {
     // Audio.
     SetAudioOutput(AudioOutputChoice),
     SetAudioFilter(AudioFilterMode),
+    /// ASIO device buffer in frames (0 = the driver's own setting).
+    SetAsioBuffer(u32),
+    /// ASIO sample rate in Hz (0 = the driver's own setting).
+    SetAsioRate(u32),
 
     // Video.
     SetOverscan(Overscan),
@@ -60,6 +64,8 @@ pub enum MenuAction {
     SetTrackDisplay(TrackDisplay),
     TogglePerfOverlay,
     ToggleVsync,
+    ToggleFrameLock,
+    ToggleAutoTune,
 
     // Media.
     /// Pick a hard-disk image and push it into the PCMCIA slot as a CF
@@ -496,6 +502,12 @@ pub struct MenuState<'a> {
     pub bezel: BezelStyle,
     pub perf_overlay: bool,
     pub vsync: bool,
+    pub frame_lock: bool,
+    /// The ASIO buffer (frames) and sample rate (Hz) in force; 0 = driver.
+    pub asio_buffer: u32,
+    pub asio_rate: u32,
+    /// Whether a latency auto-tune is running.
+    pub auto_tune: bool,
     pub warp: bool,
     pub warp_speed: WarpSpeed,
     /// Warp yields to real-time pacing for live input
@@ -764,10 +776,37 @@ fn audio_rows(s: &MenuState) -> Vec<MenuRow> {
     })
     .collect();
 
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Audio Output", outputs),
         MenuRow::submenu("Audio Filter", filters),
-    ]
+    ];
+    if s.audio_devices.iter().any(|d| d.starts_with("ASIO: ")) {
+        let buffers = [0u32, 32, 64, 128, 256, 512]
+            .into_iter()
+            .map(|n| {
+                let label = if n == 0 {
+                    "Driver setting".to_string()
+                } else {
+                    format!("{n} frames")
+                };
+                MenuRow::choice(&label, MenuAction::SetAsioBuffer(n), s.asio_buffer == n)
+            })
+            .collect();
+        let rates = [0u32, 44_100, 48_000, 88_200, 96_000, 192_000]
+            .into_iter()
+            .map(|hz| {
+                let label = if hz == 0 {
+                    "Driver setting".to_string()
+                } else {
+                    format!("{} kHz", f64::from(hz) / 1000.0)
+                };
+                MenuRow::choice(&label, MenuAction::SetAsioRate(hz), s.asio_rate == hz)
+            })
+            .collect();
+        rows.push(MenuRow::submenu("ASIO Buffer", buffers));
+        rows.push(MenuRow::submenu("ASIO Sample Rate", rates));
+    }
+    rows
 }
 
 fn aspect_rows(s: &MenuState) -> Vec<MenuRow> {
@@ -904,7 +943,7 @@ fn framing_row(s: &MenuState) -> MenuRow {
 }
 
 fn video_rows(s: &MenuState) -> Vec<MenuRow> {
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Menu Size", menu_size_rows(s)).with_value(s.menu_scale.label()),
         MenuRow::submenu("Pixel Aspect", aspect_rows(s)),
         framing_row(s),
@@ -927,7 +966,16 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Monitor Bezel", bezel_rows(s)),
         MenuRow::toggle("Performance", MenuAction::TogglePerfOverlay, s.perf_overlay),
         MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
-    ]
+    ];
+    // Frame Lock needs a display clock, which macOS and Windows provide.
+    if cfg!(any(target_os = "macos", windows)) {
+        rows.push(MenuRow::toggle(
+            "Frame Lock",
+            MenuAction::ToggleFrameLock,
+            s.frame_lock,
+        ));
+    }
+    rows
 }
 
 /// The player build's video section: the full build's minus the rows a
@@ -1258,11 +1306,22 @@ fn emulation_rows(s: &MenuState) -> Vec<MenuRow> {
             )
         })
         .collect();
-    vec![
+    let mut rows = vec![
         MenuRow::submenu("Floppy Speed", speeds).available(s.floppy_speed_applies),
         MenuRow::toggle("Rewind", MenuAction::ToggleRewind, s.rewind),
         MenuRow::submenu("Run Ahead", run_ahead_rows(s)),
-    ]
+    ];
+    // The auto-tune still stalls the machine while it measures, so it stays
+    // out of the menu for now. Set this to true to offer it again.
+    const SHOW_LATENCY_AUTO_TUNE: bool = false;
+    if SHOW_LATENCY_AUTO_TUNE || s.auto_tune {
+        rows.push(MenuRow::toggle(
+            "Latency Auto-Tune",
+            MenuAction::ToggleAutoTune,
+            s.auto_tune,
+        ));
+    }
+    rows
 }
 
 /// Run-ahead levels offered by the menu; 0 is off. Mirrors
@@ -1572,6 +1631,10 @@ mod tests {
             bezel: BezelStyle::None,
             perf_overlay: false,
             vsync: true,
+            frame_lock: false,
+            asio_buffer: 0,
+            asio_rate: 0,
+            auto_tune: false,
             warp: false,
             warp_speed: WarpSpeed::Max,
             warp_input_yield: true,

@@ -690,9 +690,9 @@ changing frames and avoids rebuilding several large temporary buffers at
 field rate; thread-local ownership keeps the synchronous browser/native paths
 and the desktop worker independent without locking.
 
-`window.rs` starts a persistent `copperline-render` worker by default.
-`COPPERLINE_THREADED_RENDER=0` (also `false`, `off`, or `no`) disables the
-worker and uses the synchronous wrapper path. The default worker owns a
+This low-latency build renders synchronously by default.
+`COPPERLINE_THREADED_RENDER=1` makes `window.rs` start a persistent
+`copperline-render` worker instead. The worker owns a
 scratch framebuffer and the deinterlacer history, calls
 `bitplane::render_from_input`, applies the same presentation post-processing
 as the synchronous path, and returns a presentation framebuffer tagged with
@@ -703,10 +703,11 @@ instead of being shown after the machine timeline changes.
 The worker never mutates emulator-visible hardware state. `CLXDAT`
 collisions are CPU-visible Denise state, so the bus completes unread live
 collision replay to the end of the frame before rolling the frame buffers.
-The synchronous fallback still ORs the render result's collision bits into
-Denise after painting, but the threaded path treats those bits as diagnostic
-render output and records only the returned render timing on the main
-thread.
+Both window paths (the worker and the synchronous render, through
+`bitplane::render_for_presentation`) treat the renderer's collision bits as
+diagnostic output and record only its timing, so the guest reads the same
+CLXDAT whichever thread paints. The frontend-free `bitplane::render` still ORs
+them into Denise.
 
 The render worker returns a chipset picture to the main thread. A second
 worker, `copperline-present`, owns the GPU surface, textures and shader
@@ -770,9 +771,13 @@ emulated frame.
 
 Run-ahead (`[emulation] run_ahead_frames`) sits above this pipeline. A burst
 first retires one committed anchor frame, snapshots the machine, and then
-retires `n` speculative frames with per-frame pacing suppressed. Every
-speculative frame is silent: `AudioMux` drops all master/source/channel fanout,
-and Paula withholds completed serial words from both its sink and observer.
+retires `n` speculative frames with per-frame pacing suppressed. A live audio
+device hears only the final frame, the one that is shown
+(`route_runahead_audio`); consecutive bursts end on consecutive frames, so the
+stream is continuous, and only a change of input can alter it from one
+prediction to the next. Stem writers and a recording master sink take the
+committed anchor instead: for them every speculative frame is silent. Paula
+withholds completed serial words from both its sink and observer.
 The final future frame is synchronously rendered while its bus is still live;
 only then is the anchor restored. Rendering after restore would present the
 past, and merely submitting a worker job before restore would race the
@@ -840,6 +845,19 @@ upload, and GPU present even when harmless differences in the raw event log
 made the conservative pre-render key reject the frame. Recording still emits
 the duplicate video frame, and status/UI changes still redraw over a held
 Amiga picture.
+
+## Painting behind the beam (groundwork)
+
+A renderer that raced the host display would paint the frame in horizontal
+strips while the machine is still emulating it. `RenderInput` already allows
+that: a snapshot of the in-progress capture limited to the lines the beam has
+passed paints exactly the pixels the finished frame will show. The test
+`strips_painted_behind_the_beam_match_the_finished_frame` checks this for
+eight strips on OCS and AGA timing probes and prints the host cost
+(`cargo test --profile ci --lib strips_painted -- --nocapture`). The window
+does not use it: stepping the machine strip by strip, running the
+presentation passes on partial pictures and presenting them at the display's
+scan position are not implemented.
 
 ## Video-slot tap (`videoslot.rs`)
 
@@ -2228,3 +2246,18 @@ a frame of 10 ms or less for 100 ms, so no APNG frame is shorter than
 11 ms: a frame replaced sooner gives its start to the newer picture, and
 a last frame whose slot rounds to nothing is left out unless it is the
 clip's only frame.
+
+## Frame lock
+
+`src/video/window/frame_lock.rs` (`[display] frame_lock`) replaces the
+wall-clock pacer while a display can serve as the frame clock. The refresh grid
+comes from a `CVDisplayLink`. Each frame is aimed at a refresh a whole number of
+periods after the previous one and starts one period plus 2.5 ms plus the work
+budget before it: with display sync on, macOS needs a little over one period
+between hand-over and screen (measured with `tools/deadline-test` in
+fullscreen at 120 Hz). The budget is the 98th percentile of the last 120
+frames' start-to-hand-over time plus 1 ms. `Emulator::set_external_pacing`
+suppresses the pacer's sleeps and gives the live sink the machine's speed; the
+cpal callback resamples by it, nudged by at most 0.4 % to hold the queue level
+against drift between the display and audio clocks. Emulated behaviour is not
+touched: only when a frame is computed changes.
