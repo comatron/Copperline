@@ -116,6 +116,9 @@ pub(super) struct FrameScheduler {
     probe_need_worst: Duration,
     probe_frames: u32,
     probe_strips: u32,
+    /// Beam racing: when set, the lead before the display's scan of a frame
+    /// that emulation starts (instead of a whole frame's worth).
+    race_lead: Option<Duration>,
 }
 
 /// What painting and uploading one strip is assumed to cost the host in the
@@ -153,7 +156,10 @@ impl FrameScheduler {
         let period = timing.period;
         let frame = period * cadence.refreshes;
         let budget = self.budget(frame);
-        let lead = period + HAND_OVER_SLACK + budget;
+        let lead = match self.race_lead {
+            Some(lead) => lead,
+            None => period + HAND_OVER_SLACK + budget,
+        };
         let mut earliest = now + lead;
         if let Some(last) = self.last_aim {
             earliest = earliest.max(last + frame - period / 2);
@@ -174,6 +180,46 @@ impl FrameScheduler {
         };
         self.planned = Some(plan);
         plan
+    }
+
+    /// Beam racing wants (or no longer wants) the next frames planned to
+    /// start `lead` before the scan that shows them.
+    pub fn set_race_lead(&mut self, lead: Option<Duration>) {
+        if self.race_lead != lead {
+            self.race_lead = lead;
+            // A plan made under the other lead is stale.
+            self.planned = None;
+        }
+    }
+
+    /// Whether the plan in force is a beam-race plan.
+    pub fn race_active(&self) -> bool {
+        self.race_lead.is_some()
+    }
+
+    /// The frame in flight: the refresh it is aimed at, the refresh period
+    /// and when its emulation started.
+    pub fn race_anchor(&self) -> Option<(Instant, Duration, Instant)> {
+        self.in_flight
+            .map(|(plan, started)| (plan.aim, plan.period, started))
+    }
+
+    /// The frame in flight was raced strip by strip and its last strip is
+    /// on its way to the display at `now`.
+    pub fn race_done(&mut self, now: Instant) {
+        let Some((plan, started)) = self.in_flight.take() else {
+            return;
+        };
+        self.step_done_at = None;
+        self.present_began = None;
+        self.marks = [None; MARKS];
+        self.strips.clear();
+        if self.work.len() == WORK_WINDOW {
+            self.work.pop_front();
+        }
+        self.work.push_back(now.saturating_duration_since(started));
+        self.frames += 1;
+        self.latest_lead = plan.aim.saturating_duration_since(started);
     }
 
     /// The planned frame starts now.

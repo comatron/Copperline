@@ -86,18 +86,41 @@ Steps 2 and 3 can be checked headlessly; step 4 needs a display and a log
 from the real machine.
 
 
-## Groundwork for the CRT-shader and bezel path
+## Racing on the shader and bezel path (experimental)
 
-- `vendor/pixels`: `Pixels::upload_rows_next(first, last)` makes the next
-  render upload only those texture rows instead of the whole buffer (the
-  request is consumed by that render).
-- `present.rs`: `copy_present_frame_rows`, `copy_tv_aperture_to_window_rows`
-  and `copy_window_present_frame_rows` compose a row range of the presented
-  texture; `window_dst_rows_for_source` maps presentation rows to the
-  texture rows they land on. The unit test
-  `row_range_composes_add_up_to_the_whole_frame_copy` checks that banded
-  composing equals the whole-frame copy for plain, TV-aperture and
-  tube-glass modes.
+`COPPERLINE_BEAM_RACE=1` turns it on (off by default). With the frame lock
+engaged, a frame is emulated in `COPPERLINE_BEAM_STRIPS` strips (default 4,
+2 to 16). For each strip, `src/video/window/beam_race.rs`:
 
-Nothing uses these yet; the strip engine, the redraw path that presents a
-partial picture, and the controller are still to be written.
+1. steps the machine to the strip's last line (`step_frame_to_line`);
+2. renders the strip's lines (`RenderInput::from_bus_strip`) into a field
+   that keeps the previous frame's rows below the beam;
+3. runs that field through the finished frame's own placement
+   (`post_process_rendered_field`, then the direct line doubling), finds the
+   presentation rows that changed against what the texture shows;
+4. composes only those rows (`copy_window_present_frame_rows`) and uploads
+   only those texture rows (`Pixels::upload_rows_next`);
+5. waits until the scan reaches the strip, then presents through the
+   ordinary scaler, CRT and bezel passes using the setup captured from the
+   last ordinary redraw (`Template`), with the surface in `Immediate` mode.
+
+The finished frame is rendered and presented the ordinary way afterwards and
+compared with what the strips showed (`compared with the finished frame` in
+the log). The frame lock's lead for such frames is the controller's `lead`
+(starts at 4.5 ms, shrinks while strips are ready in good time, grows the
+moment one is late) instead of a whole frame.
+
+Raced only: standard 15 kHz scan, not interlaced, 1x canvas, overscan `tv`,
+no phosphor, no tint, no overlay/panel/OSD/recording, main-thread present
+path (no present or render worker), shader and/or bezel pass active, no
+run-ahead/warp/debugger. Otherwise the ordinary path runs and the log says
+why ("standing by, ...").
+
+Tuning: `COPPERLINE_BEAM_MARGIN_US` (default 1500) is how long before the
+scan a strip is presented, `COPPERLINE_BEAM_OFFSET_US` moves the assumed scan
+timing (positive = later) if the tear lines sit visibly off.
+
+Known gaps: the scan time of a row is estimated (4 % blanking share, picture
+span from the bezel opening); interlaced and programmable scans, the plain
+(no shader, no bezel) path and the worker paths are not raced; a frame whose
+picture setup changes mid-frame skips the strips that no longer match.

@@ -1836,6 +1836,8 @@ pub struct App {
     vsync: bool,
     /// Frame timing against the display's refresh (`[display] frame_lock`).
     frame_lock: frame_lock::FrameLock,
+    /// Beam racing on the shader/bezel path (`COPPERLINE_BEAM_RACE`).
+    race: beam_race::BeamRace,
     /// A latency auto-tune in progress.
     auto_tune: Option<auto_tune::AutoTune>,
     /// The live audio lead an auto-tune settled on, to be kept.
@@ -2469,6 +2471,7 @@ enum PresentPass {
 }
 
 /// The CRT and bezel passes' inputs for one frame.
+#[derive(Clone)]
 struct CrtPresent {
     kind: crate::config::ShaderKind,
     style: BezelStyle,
@@ -3625,6 +3628,7 @@ impl App {
             auto_tune: None,
             tuned_lead_ms: None,
             ui_held: false,
+            race: beam_race::BeamRace::new(),
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
@@ -7080,6 +7084,26 @@ impl ApplicationHandler for App {
                                 if let Err(e) = &result {
                                     log_present_error(e);
                                 }
+                                if self.race.enabled {
+                                    let clean = !rtg_gpu
+                                        && !debug_layout
+                                        && !self.ui.active()
+                                        && osd.is_none()
+                                        && guest_overlay.is_empty()
+                                        && !self.perf_overlay
+                                        && !self.drop_hover
+                                        && !recording
+                                        && self.tint_lut.is_none()
+                                        && kbd_panel.is_none()
+                                        && !picture_on_gpu
+                                        && !worker_copy
+                                        && capture_path.is_none();
+                                    #[cfg(feature = "mt32")]
+                                    let clean = clean && mt32_panel.is_none();
+                                    #[cfg(feature = "coppersynth")]
+                                    let clean = clean && csynth_panel.is_none();
+                                    self.race.capture(&job, clean);
+                                }
                                 if let Some(path) = capture_path {
                                     let saved =
                                         result.map_err(anyhow::Error::from).and_then(|_| {
@@ -7401,6 +7425,8 @@ impl ApplicationHandler for App {
                 );
             }
             let now = crate::timebase::Instant::now();
+            let (race_frames, _, race_budget) = self.burst_frames(false);
+            self.race_armed(race_frames > 1 || race_budget.is_some());
             let plan = self.frame_lock.schedule.plan(now, timing, cadence);
             // Block for no longer than the last millisecond, so keys arriving
             // meanwhile are still delivered ahead of this frame.
@@ -7421,6 +7447,9 @@ impl ApplicationHandler for App {
                 info!("{line}");
                 if let Some(probe) = self.frame_lock.schedule.probe_line() {
                     info!("{probe}");
+                }
+                if let Some(line) = self.race.log_line() {
+                    info!("{line}");
                 }
             }
         } else if self.frame_lock.engaged {
@@ -7544,14 +7573,22 @@ impl ApplicationHandler for App {
                             .route_runahead_audio(frames_done + 1 == total_frames);
                     }
                     let probing = runahead == 0 && beam_probe() && self.frame_lock.engaged;
+                    let racing = total_frames == 1
+                        && runahead == 0
+                        && self.race.enabled
+                        && self.frame_lock.schedule.race_active();
                     #[cfg(feature = "control")]
-                    let step = if probing {
+                    let step = if racing {
+                        self.race_step_frame()
+                    } else if probing {
                         self.step_frame_probing_strips()
                     } else {
                         self.control_step_frame()
                     };
                     #[cfg(not(feature = "control"))]
-                    let step = if probing {
+                    let step = if racing {
+                        self.race_step_frame()
+                    } else if probing {
                         self.step_frame_probing_strips()
                     } else {
                         self.emu.step_frame()
@@ -7719,6 +7756,9 @@ impl ApplicationHandler for App {
         // emulator is not advancing, so there is no new frame to show.
         let rendered =
             self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
+        if rendered {
+            self.race_check_finished_frame();
+        }
         self.tick_auto_tune(running, pass_work.unwrap_or_else(|| work_started.elapsed()));
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
@@ -9156,6 +9196,7 @@ mod app_netplay;
 mod app_states;
 #[cfg(feature = "update-check")]
 mod app_update;
+mod beam_race;
 use app_media::DropTarget;
 use app_nav::{cycle_hold_delay, PadNav};
 use native_dialog::{PickDir, PickRequest};
