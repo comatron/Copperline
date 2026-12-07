@@ -124,3 +124,12 @@ Known gaps: the scan time of a row is estimated (4 % blanking share, picture
 span from the bezel opening); interlaced and programmable scans, the plain
 (no shader, no bezel) path and the worker paths are not raced; a frame whose
 picture setup changes mid-frame skips the strips that no longer match.
+
+## Last strip and catch-up
+
+The frame ends at the line after the last picture line, so the last strip cannot be
+rendered mid-frame. After the frame has finished, the exact picture is rendered
+at once and compared with what the strips showed. Rows that still differ
+(normally the last strip) are composed and presented once, timed to the scan
+position of the first differing row. The log counts "equal" and "different"
+frames. The lead controller now runs after every raced frame.

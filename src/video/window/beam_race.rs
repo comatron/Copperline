@@ -16,6 +16,7 @@
 //! ordinary path. See `docs/internals/beam-racing.md`.
 
 use super::*;
+use crate::config::TvCentre;
 use crate::timebase::{Duration as TDuration, Instant as TInstant};
 use crate::video::FrameGeometry;
 
@@ -41,6 +42,22 @@ struct Template {
     /// Where the picture starts and ends on the surface, as fractions of its
     /// height.
     span: (f64, f64),
+}
+
+struct ShowSetup {
+    aim: TInstant,
+    period: TDuration,
+    texture_scale: usize,
+    aperture: Option<usize>,
+    centre: TvCentre,
+    tube: bool,
+    present_rows: usize,
+}
+
+struct Shown {
+    slack: f64,
+    late: TDuration,
+    took: TDuration,
 }
 
 #[derive(Default)]
@@ -70,11 +87,9 @@ pub(super) struct BeamRace {
     strip_fb: Vec<u32>,
     present: Vec<u32>,
     cur: Vec<u32>,
-    /// What the raced frame left on screen, for the check against the
-    /// finished frame.
-    shown: Vec<u32>,
-    shown_dims: (usize, usize),
-    check_pending: bool,
+    /// The finished frame was rendered inside the race; tells the
+    /// scheduler pass that a new picture exists.
+    pub(super) rendered_early: bool,
     present_ema: TDuration,
     blocking_strips: u32,
     mode_switched: bool,
@@ -112,9 +127,7 @@ impl BeamRace {
             strip_fb: Vec::new(),
             present: Vec::new(),
             cur: Vec::new(),
-            shown: Vec::new(),
-            shown_dims: (0, 0),
-            check_pending: false,
+            rendered_early: false,
             present_ema: TDuration::from_micros(800),
             blocking_strips: 0,
             mode_switched: false,
@@ -401,22 +414,30 @@ impl App {
             .cur
             .extend_from_slice(&self.present_fb[..present_rows * FB_WIDTH]);
 
-        let blank = period.mul_f64(BLANK_SHARE);
-        let active = period.mul_f64(1.0 - BLANK_SHARE);
-        let offset = |us: i64| -> TDuration { TDuration::from_micros(us.unsigned_abs()) };
         let mut worst_late = TDuration::ZERO;
         let mut min_slack = f64::MAX;
         let mut presented_any = false;
+        let mut ended_early = false;
+        let setup = ShowSetup {
+            aim,
+            period,
+            texture_scale,
+            aperture,
+            centre,
+            tube,
+            present_rows,
+        };
 
         for j in 0..strips {
             let first = v0 + rows_field * j / strips;
             let last = v0 + rows_field * (j + 1) / strips - 1;
             let ended = self.emu.step_frame_to_line(last + 1)?;
             if ended {
-                // The frame ran out sooner than the picture height said.
-                self.race.stats.skipped += 1;
-                self.finish_race_frame(presented_any);
-                return Ok(());
+                // The frame ended before this strip could be looked at
+                // mid-frame (the picture runs to the last line). The
+                // finished frame supplies the rest below.
+                ended_early = true;
+                break;
             }
             let work_began = TInstant::now();
             let Some(changed) =
@@ -429,124 +450,80 @@ impl App {
                 self.race.stats.unchanged += 1;
                 continue;
             };
-            // Compose the changed rows into the window texture.
-            let dst = window_dst_rows_for_source(
-                first_row,
-                last_row + 1,
-                present_rows,
-                FB_WIDTH,
-                texture_scale,
-                Overscan::Tv,
-                aperture,
-                tube,
-                centre,
-                present_height(),
-            );
-            let Some(r) = self.render.as_mut() else {
-                break;
-            };
-            let window = r.window.clone();
-            let Some(gpu) = r.gpu.as_deref_mut() else {
-                break;
-            };
-            let frame = gpu.pixels.frame_mut();
-            let needed = texture_width(texture_scale) * texture_height(texture_scale) * 4;
-            if frame.len() != needed || dst.is_empty() {
+            let top = f64::from(j) / f64::from(strips);
+            let Some(shown) = self.race_show(
+                template, &setup, false, first_row, last_row, top, work_began,
+            ) else {
                 self.race.stats.skipped += 1;
                 continue;
-            }
-            copy_window_present_frame_rows(
-                &self.race.present,
-                present_rows,
-                FB_WIDTH,
-                frame,
-                texture_scale,
-                Overscan::Tv,
-                centre,
-                aperture,
-                tube,
-                present_height(),
-                dst.clone(),
-            );
-            gpu.pixels
-                .upload_rows_next(dst.start as u32, dst.end as u32);
-            let from = first_row * FB_WIDTH;
-            let to = (last_row + 1) * FB_WIDTH;
-            self.race.cur[from..to].copy_from_slice(&self.race.present[from..to]);
-            let ready = TInstant::now();
-            let work = ready.saturating_duration_since(work_began);
-
-            // When the scan reaches the strip's first row.
-            let top = f64::from(j) / f64::from(strips);
-            let frac = template.span.0 + top * (template.span.1 - template.span.0);
-            let scan = aim + blank + active.mul_f64(frac.clamp(0.0, 1.0));
-            let scan = if self.race.offset_us >= 0 {
-                scan + offset(self.race.offset_us)
-            } else {
-                scan - offset(self.race.offset_us)
             };
-            let target = scan
-                .checked_sub(self.race.margin + self.race.present_ema)
-                .unwrap_or(scan);
-            let slack = if target >= ready {
-                (target - ready).as_secs_f64()
-            } else {
-                -(ready - target).as_secs_f64()
-            };
-            if target > ready {
-                frame_lock::wait_until(target);
-            } else {
-                let late = ready - target;
-                worst_late = worst_late.max(late);
-                if late > TDuration::from_micros(500) {
-                    self.race.stats.late += 1;
-                }
-            }
-            min_slack = min_slack.min(slack);
-            self.race.stats.slack_sum += slack * 1000.0;
-            self.race.stats.slack_min = self.race.stats.slack_min.min(slack * 1000.0);
-
-            let mut job = PresentJob {
-                frame: None,
-                emulated_frame: None,
-                surface: template.surface,
-                draws: template.draws.clone(),
-                pass: PresentPass::Crt(template.crt.clone()),
-                picture: None,
-                egui: egui_paint::EguiJob {
-                    surfaces: std::array::from_fn(|i| {
-                        template.egui[i].as_ref().map(|s| Box::new(s.meshes()))
-                    }),
-                },
-            };
-            let call = TInstant::now();
-            let Some(gpu) = self.render.as_mut().and_then(|r| r.gpu.as_deref_mut()) else {
-                break;
-            };
-            let result = present_job(gpu, Some(&window), &mut job, None, None);
-            let took = TInstant::now().saturating_duration_since(call);
-            if let Err(e) = &result {
-                log_present_error(e);
-            }
-            self.race.present_ema = (self.race.present_ema * 7 + took) / 8;
-            self.race.stats.strips += 1;
-            self.race.stats.work_sum += work.as_secs_f64() * 1000.0;
-            self.race.stats.present_sum += took.as_secs_f64() * 1000.0;
             presented_any = true;
-            if took > period.mul_f64(0.7) {
-                self.race.blocking_strips += 1;
-                if self.race.blocking_strips >= 24 {
-                    self.race_stop("present calls wait for the display, so strips cannot tear");
-                    return self.emu.step_frame_to_line(u32::MAX).map(|_| ());
-                }
-            } else {
-                self.race.blocking_strips = 0;
+            worst_late = worst_late.max(shown.late);
+            min_slack = min_slack.min(shown.slack);
+            if self.race_note_present(shown.took, period) {
+                return self.emu.step_frame_to_line(u32::MAX).map(|_| ());
             }
         }
 
         // The rest of the frame, beyond the picture.
-        self.emu.step_frame_to_line(u32::MAX)?;
+        if !ended_early {
+            self.emu.step_frame_to_line(u32::MAX)?;
+        }
         self.finish_race_frame(presented_any);
+
+        // The finished frame, rendered now: compare it with what the strips
+        // showed, then show whatever still differs (the last strip, which
+        // cannot be rendered mid-frame, and any strip that was skipped) the
+        // moment the scan gets there.
+        self.race.rendered_early |= self.render_emulated_frame_if_needed();
+        let mut caught_up = false;
+        if self.present_rows == present_rows
+            && self.present_width == FB_WIDTH
+            && self.present_fb.len() >= present_rows * FB_WIDTH
+            && self.race.cur.len() == present_rows * FB_WIDTH
+        {
+            let mut first_diff = None;
+            let mut last_diff = 0;
+            for y in 0..present_rows {
+                if self.present_fb[y * FB_WIDTH..(y + 1) * FB_WIDTH]
+                    != self.race.cur[y * FB_WIDTH..(y + 1) * FB_WIDTH]
+                {
+                    first_diff.get_or_insert(y);
+                    last_diff = y;
+                }
+            }
+            match first_diff {
+                None => {
+                    self.race.stats.equal += 1;
+                    caught_up = true;
+                }
+                Some(first_row) => {
+                    self.race.stats.different += 1;
+                    if self.race.different_logged < 6 {
+                        self.race.different_logged += 1;
+                        info!(
+                            "beam race: strips and finished frame differed in rows {first_row}..={last_diff} of {present_rows}"
+                        );
+                    }
+                    let top = first_row as f64 / present_rows as f64;
+                    let began = TInstant::now();
+                    if let Some(shown) =
+                        self.race_show(template, &setup, true, first_row, last_diff, top, began)
+                    {
+                        presented_any = true;
+                        worst_late = worst_late.max(shown.late);
+                        min_slack = min_slack.min(shown.slack);
+                        caught_up = true;
+                        self.race_note_present(shown.took, period);
+                    }
+                }
+            }
+        }
+        if caught_up && presented_any {
+            // The texture already holds the finished picture; the ordinary
+            // redraw of it would only repeat the upload and the passes.
+            self.main_presentation_dirty = false;
+        }
 
         // The controller: arrive later while strips are ready in good time,
         // earlier the moment one was late.
@@ -574,18 +551,143 @@ impl App {
         Ok(())
     }
 
+    /// Compose presentation rows `first_row..=last_row` (of the strips'
+    /// buffer, or of the finished frame when `exact`) into the window
+    /// texture, wait until the scan nears the row at fraction `top` of the
+    /// picture, and present. `None` when it could not be done.
+    #[allow(clippy::too_many_arguments)]
+    fn race_show(
+        &mut self,
+        template: &Template,
+        setup: &ShowSetup,
+        exact: bool,
+        first_row: usize,
+        last_row: usize,
+        top: f64,
+        work_began: TInstant,
+    ) -> Option<Shown> {
+        let dst = window_dst_rows_for_source(
+            first_row,
+            last_row + 1,
+            setup.present_rows,
+            FB_WIDTH,
+            setup.texture_scale,
+            Overscan::Tv,
+            setup.aperture,
+            setup.tube,
+            setup.centre,
+            present_height(),
+        );
+        let r = self.render.as_mut()?;
+        let window = r.window.clone();
+        let gpu = r.gpu.as_deref_mut()?;
+        let frame = gpu.pixels.frame_mut();
+        let needed = texture_width(setup.texture_scale) * texture_height(setup.texture_scale) * 4;
+        if frame.len() != needed || dst.is_empty() {
+            return None;
+        }
+        let src: &[u32] = if exact {
+            &self.present_fb
+        } else {
+            &self.race.present
+        };
+        copy_window_present_frame_rows(
+            src,
+            setup.present_rows,
+            FB_WIDTH,
+            frame,
+            setup.texture_scale,
+            Overscan::Tv,
+            setup.centre,
+            setup.aperture,
+            setup.tube,
+            present_height(),
+            dst.clone(),
+        );
+        gpu.pixels
+            .upload_rows_next(dst.start as u32, dst.end as u32);
+        let from = first_row * FB_WIDTH;
+        let to = (last_row + 1) * FB_WIDTH;
+        self.race.cur[from..to].copy_from_slice(&src[from..to]);
+        let ready = TInstant::now();
+        let work = ready.saturating_duration_since(work_began);
+
+        // When the scan reaches that row.
+        let blank = setup.period.mul_f64(BLANK_SHARE);
+        let active = setup.period.mul_f64(1.0 - BLANK_SHARE);
+        let frac = template.span.0 + top * (template.span.1 - template.span.0);
+        let mut scan = setup.aim + blank + active.mul_f64(frac.clamp(0.0, 1.0));
+        let shift = TDuration::from_micros(self.race.offset_us.unsigned_abs());
+        scan = if self.race.offset_us >= 0 {
+            scan + shift
+        } else {
+            scan.checked_sub(shift).unwrap_or(scan)
+        };
+        let target = scan
+            .checked_sub(self.race.margin + self.race.present_ema)
+            .unwrap_or(scan);
+        let mut late = TDuration::ZERO;
+        let slack = if target >= ready {
+            frame_lock::wait_until(target);
+            (target - ready).as_secs_f64()
+        } else {
+            late = ready - target;
+            if late > TDuration::from_micros(500) {
+                self.race.stats.late += 1;
+            }
+            -late.as_secs_f64()
+        };
+        self.race.stats.slack_sum += slack * 1000.0;
+        self.race.stats.slack_min = self.race.stats.slack_min.min(slack * 1000.0);
+
+        let mut job = PresentJob {
+            frame: None,
+            emulated_frame: None,
+            surface: template.surface,
+            draws: template.draws.clone(),
+            pass: PresentPass::Crt(template.crt.clone()),
+            picture: None,
+            egui: egui_paint::EguiJob {
+                surfaces: std::array::from_fn(|i| {
+                    template.egui[i].as_ref().map(|s| Box::new(s.meshes()))
+                }),
+            },
+        };
+        let call = TInstant::now();
+        let gpu = self.render.as_mut()?.gpu.as_deref_mut()?;
+        let result = present_job(gpu, Some(&window), &mut job, None, None);
+        let took = TInstant::now().saturating_duration_since(call);
+        if let Err(e) = &result {
+            log_present_error(e);
+        }
+        self.race.present_ema = (self.race.present_ema * 7 + took) / 8;
+        self.race.stats.strips += 1;
+        self.race.stats.work_sum += work.as_secs_f64() * 1000.0;
+        self.race.stats.present_sum += took.as_secs_f64() * 1000.0;
+        Some(Shown { slack, late, took })
+    }
+
+    /// Notes how long a present call took; true when racing was stopped
+    /// because the calls wait for the display.
+    fn race_note_present(&mut self, took: TDuration, period: TDuration) -> bool {
+        if took > period.mul_f64(0.7) {
+            self.race.blocking_strips += 1;
+            if self.race.blocking_strips >= 24 {
+                self.race_stop("present calls wait for the display, so strips cannot tear");
+                return true;
+            }
+        } else {
+            self.race.blocking_strips = 0;
+        }
+        false
+    }
+
     fn finish_race_frame(&mut self, any: bool) {
         self.frame_lock
             .schedule
             .race_done(crate::timebase::Instant::now());
         if any {
             self.race.stats.frames += 1;
-            let rows = self.present_rows;
-            let race = &mut self.race;
-            race.shown.clear();
-            race.shown.extend_from_slice(&race.cur[..rows * FB_WIDTH]);
-            race.shown_dims = (rows, FB_WIDTH);
-            race.check_pending = true;
         }
     }
 
@@ -669,45 +771,5 @@ impl App {
             }
         }
         Some(first_row.map(|f| (f, last_row)))
-    }
-
-    /// After the finished frame was rendered the ordinary way: did the
-    /// strips show what it shows?
-    pub(super) fn race_check_finished_frame(&mut self) {
-        if !self.race.check_pending {
-            return;
-        }
-        self.race.check_pending = false;
-        let (rows, width) = self.race.shown_dims;
-        let equal = presentation_pixels_equal(
-            &self.present_fb,
-            self.present_rows,
-            self.present_width,
-            &self.race.shown,
-            rows,
-            width,
-        );
-        if equal {
-            self.race.stats.equal += 1;
-            return;
-        }
-        self.race.stats.different += 1;
-        if self.race.different_logged < 6 && rows == self.present_rows {
-            self.race.different_logged += 1;
-            let mut first = None;
-            let mut last = 0;
-            for y in 0..rows {
-                if self.present_fb[y * width..(y + 1) * width]
-                    != self.race.shown[y * width..(y + 1) * width]
-                {
-                    first.get_or_insert(y);
-                    last = y;
-                }
-            }
-            info!(
-                "beam race: a raced frame differed from the finished one in rows {:?}..={}",
-                first, last
-            );
-        }
     }
 }

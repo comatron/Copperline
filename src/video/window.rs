@@ -7772,11 +7772,9 @@ impl ApplicationHandler for App {
         }
         // While powered off, leave the parked test screen in place; the
         // emulator is not advancing, so there is no new frame to show.
-        let rendered =
-            self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
-        if rendered {
-            self.race_check_finished_frame();
-        }
+        let rendered_in_race = std::mem::take(&mut self.race.rendered_early);
+        let rendered = self.powered_on
+            && (runahead_presented || self.render_emulated_frame_if_needed() || rendered_in_race);
         self.tick_auto_tune(running, pass_work.unwrap_or_else(|| work_started.elapsed()));
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
