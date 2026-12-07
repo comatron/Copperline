@@ -6324,6 +6324,9 @@ impl ApplicationHandler for App {
                 self.apply_surface_size(size);
             }
             WindowEvent::RedrawRequested => {
+                self.frame_lock
+                    .schedule
+                    .mark(1, crate::timebase::Instant::now());
                 self.resync_surface_size();
                 if self.render.as_ref().is_some_and(|r| r.minimized) {
                     return;
@@ -6935,6 +6938,9 @@ impl ApplicationHandler for App {
                             PresentPass::Plain
                         };
                         let mut draws = layout.draws();
+                        self.frame_lock
+                            .schedule
+                            .mark(2, crate::timebase::Instant::now());
                         let picture = (picture_on_gpu || worker_copy).then(|| {
                             if picture_on_gpu {
                                 let map = picture_map(
@@ -7606,6 +7612,9 @@ impl ApplicationHandler for App {
                 }
             }
             self.refresh_tool_windows_paced(event_loop);
+            self.frame_lock
+                .schedule
+                .mark(0, crate::timebase::Instant::now());
             // A disk swapped by hand in a bridged bay is the one media change
             // no menu or drop initiated, so its message is raised here from
             // the drive's own report -- the same style an image insert or

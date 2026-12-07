@@ -104,7 +104,14 @@ pub(super) struct FrameScheduler {
     split_before: Duration,
     split_call: Duration,
     split_frames: u32,
+    /// Timestamps of the marks the frame in flight passed, in `MARKS` slots.
+    marks: [Option<Instant>; MARKS],
+    /// Sums since the last log line of the stretches between the marks.
+    split_marks: [Duration; MARKS + 1],
 }
+
+/// Number of marks between the end of emulation and the present call.
+pub const MARKS: usize = 3;
 
 impl FrameScheduler {
     pub fn reset(&mut self) {
@@ -170,6 +177,13 @@ impl FrameScheduler {
         }
     }
 
+    /// The frame started last passed mark `slot` (0..MARKS) at `now`.
+    pub fn mark(&mut self, slot: usize, now: Instant) {
+        if self.in_flight.is_some() && slot < MARKS {
+            self.marks[slot] = Some(now);
+        }
+    }
+
     /// The present call of the frame started last begins at `now`.
     pub fn present_starting(&mut self, now: Instant) {
         if self.in_flight.is_some() {
@@ -182,9 +196,21 @@ impl FrameScheduler {
         let Some((plan, started)) = self.in_flight.take() else {
             return;
         };
-        if let Some(done) = self.step_done_at.take() {
+        let step_done = self.step_done_at.take();
+        if let Some(done) = step_done {
             self.split_step += done.saturating_duration_since(started);
         }
+        if let (Some(began), Some(done)) = (self.present_began, step_done) {
+            let mut at = done;
+            for slot in 0..MARKS {
+                if let Some(t) = self.marks[slot] {
+                    self.split_marks[slot] += t.saturating_duration_since(at);
+                    at = t;
+                }
+            }
+            self.split_marks[MARKS] += began.saturating_duration_since(at);
+        }
+        self.marks = [None; MARKS];
         if let Some(began) = self.present_began.take() {
             self.split_before += began.saturating_duration_since(started);
             self.split_call += now.saturating_duration_since(began);
@@ -231,8 +257,12 @@ impl FrameScheduler {
         self.split_before = Duration::ZERO;
         self.split_call = Duration::ZERO;
         self.split_frames = 0;
+        let parts = self
+            .split_marks
+            .map(|d| d.as_secs_f64() * 1000.0 / f64::from(n));
+        self.split_marks = [Duration::ZERO; MARKS + 1];
         Some(format!(
-            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms (average: {:.1} ms emulating, {:.1} ms from there to the present call, {:.1} ms in it)",
+            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms (average: {:.1} ms emulating, {:.1} ms from there to the present call, {:.1} ms in it; the stretch in between: {:.1} ms after the step, {:.1} to the redraw, {:.1} in its set-up, {:.1} copying the picture)",
             self.frames - frames,
             self.late - late,
             self.latest_lead.as_secs_f64() * 1000.0,
@@ -240,6 +270,10 @@ impl FrameScheduler {
             step,
             (before - step).max(0.0),
             call,
+            parts[0],
+            parts[1],
+            parts[2],
+            parts[3],
         ))
     }
 }
