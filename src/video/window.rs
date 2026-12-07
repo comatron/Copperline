@@ -7086,7 +7086,7 @@ impl ApplicationHandler for App {
                                 }
                                 if self.race.enabled {
                                     let mut unclean: Option<&'static str> = None;
-                                    let checks: [(bool, &'static str); 12] = [
+                                    let checks: [(bool, &'static str); 11] = [
                                         (rtg_gpu, "an RTG screen"),
                                         (debug_layout, "the debugger layout"),
                                         (self.ui.active(), "a menu or panel is open"),
@@ -7100,7 +7100,6 @@ impl ApplicationHandler for App {
                                             "a colour tint/adjustment is set",
                                         ),
                                         (kbd_panel.is_some(), "the keyboard panel"),
-                                        (picture_on_gpu, "the picture goes to the GPU directly"),
                                         (
                                             worker_copy || capture_path.is_some(),
                                             "a worker or capture",

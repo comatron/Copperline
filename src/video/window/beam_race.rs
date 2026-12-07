@@ -91,6 +91,10 @@ pub(super) struct BeamRace {
     /// The finished frame was rendered inside the race; tells the
     /// scheduler pass that a new picture exists.
     pub(super) rendered_early: bool,
+    /// The window texture does not hold the picture: the last ordinary
+    /// present drew it from the separately uploaded picture. The next raced
+    /// frame composes every row.
+    texture_stale: bool,
     present_ema: TDuration,
     blocking_strips: u32,
     mode_switched: bool,
@@ -129,6 +133,7 @@ impl BeamRace {
             present: Vec::new(),
             cur: Vec::new(),
             rendered_early: false,
+            texture_stale: false,
             present_ema: TDuration::from_micros(800),
             blocking_strips: 0,
             mode_switched: false,
@@ -195,9 +200,16 @@ impl BeamRace {
             self.reason = Some(why);
             return;
         }
+        // A picture sampled from its own upload is not in the window texture;
+        // raced presents compose into the texture and sample that.
+        self.texture_stale = job.picture.is_some();
+        let mut draws = job.draws.clone();
+        for d in &mut draws {
+            d.picture = None;
+        }
         self.template = Some(Template {
             surface: job.surface,
-            draws: job.draws.clone(),
+            draws,
             crt,
             egui: std::array::from_fn(|i| {
                 job.egui.surfaces[i].as_ref().map(|s| Box::new(s.meshes()))
@@ -443,6 +455,11 @@ impl App {
         self.race
             .cur
             .extend_from_slice(&self.present_fb[..present_rows * FB_WIDTH]);
+        if self.race.texture_stale {
+            for p in &mut self.race.cur {
+                *p = !*p;
+            }
+        }
 
         let mut worst_late = TDuration::ZERO;
         let mut min_slack = f64::MAX;
@@ -557,6 +574,7 @@ impl App {
             }
         }
         if caught_up && presented_any {
+            self.race.texture_stale = false;
             // The texture already holds the finished picture; the ordinary
             // redraw of it would only repeat the upload and the passes.
             self.main_presentation_dirty = false;

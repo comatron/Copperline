@@ -168,3 +168,10 @@ frame starts as early as it can and the lead only moves its nominal start.
 The raced present repeats the last ordinary one, so it works for the plain scaler pass
 (no shader, no bezel) as well as the CRT/bezel pass. For the plain pass the picture's span
 on the surface comes from the extent of its draw rects. Overscan still has to be `tv`.
+
+## Picture uploaded separately
+
+Without shader or bezel the ordinary present normally samples the picture from its own
+upload, so the window texture holds no picture. Raced presents compose into the texture and
+sample that: the template drops the picture map from its draws, and while the last ordinary
+present used the upload the next raced frame treats every row as changed (`texture_stale`).
