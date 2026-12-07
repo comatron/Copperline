@@ -186,3 +186,13 @@ present the rows below them are not rendered yet in that frame, and the
 raw field holds nothing current there. They are taken from the previous
 exact frame (what the picture shows at that moment) instead, so the bottom
 strip no longer shows stale or black rows before the catch-up replaces it.
+
+## Lead controller tuning
+
+A late strip raises the lead by half its lateness plus 0.1 ms, and a frame
+whose strips all had slack lowers it by 0.1 ms (before: the full lateness
+plus 0.3 ms up, 0.04 ms down). With the shader and bezel, a strip is late
+by 1 to 2 ms every few dozen frames; the old steps kept the lead near the
+14 ms ceiling, the new ones let it settle lower at the price of more
+occasionally late strips (a displaced seam, not a wrong picture). The two
+constants `LEAD_LATE_EXTRA_US` and `LEAD_STEP_DOWN_US` hold the values.

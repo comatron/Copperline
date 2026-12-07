@@ -30,6 +30,10 @@ const MAX_LEAD: TDuration = TDuration::from_micros(14000);
 const START_LEAD: TDuration = TDuration::from_micros(4500);
 /// Late frames in a row after which racing stands down for a while.
 const LATE_LIMIT: u32 = 90;
+/// Lead controller: extra microseconds added on a late strip, and the
+/// step taken back per frame whose strips all had slack.
+const LEAD_LATE_EXTRA_US: u64 = 100;
+const LEAD_STEP_DOWN_US: u64 = 100;
 /// Counted in scheduler passes (about a millisecond each while waiting).
 const COOLDOWN_FRAMES: u32 = 1200;
 
@@ -583,13 +587,16 @@ impl App {
         // The controller: arrive later while strips are ready in good time,
         // earlier the moment one was late.
         if worst_late > TDuration::ZERO {
+            // Half of the lateness and a little: a single stray late strip
+            // must not push the lead up for good.
             self.race.lead =
-                (self.race.lead + worst_late + TDuration::from_micros(300)).min(MAX_LEAD);
+                (self.race.lead + worst_late / 2 + TDuration::from_micros(LEAD_LATE_EXTRA_US))
+                    .min(MAX_LEAD);
         } else if min_slack != f64::MAX && min_slack > 0.0006 {
             self.race.lead = self
                 .race
                 .lead
-                .checked_sub(TDuration::from_micros(40))
+                .checked_sub(TDuration::from_micros(LEAD_STEP_DOWN_US))
                 .unwrap_or(MIN_LEAD)
                 .max(MIN_LEAD);
         }
