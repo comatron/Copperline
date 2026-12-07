@@ -506,6 +506,79 @@ mod clock {
     }
 }
 
+/// Samples of the refresh period kept for [`PeriodFilter`].
+const PERIOD_SAMPLES: usize = 64;
+/// Fewest samples before the filter trusts a consensus.
+const PERIOD_MIN_SAMPLES: usize = 8;
+/// Readings this close (about) count as the same period.
+const PERIOD_BUCKET_NANOS: u64 = 20_000;
+/// Gap between two samples taken for the filter.
+const PERIOD_SAMPLE_GAP: Duration = Duration::from_millis(15);
+
+/// Steadies the display's refresh period. Some displays report a period that
+/// jumps around (variable refresh rate follows what is presented), and a lock
+/// that believed every reading would drop out and re-engage several times a
+/// second. The filter keeps the period most recent readings agree on, and
+/// holds it while they do not agree on any.
+#[derive(Default)]
+pub(super) struct PeriodFilter {
+    samples: VecDeque<u64>,
+    last_sample: Option<Instant>,
+    stable: Option<Duration>,
+}
+
+impl PeriodFilter {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The period to use for a reading taken at `now`.
+    pub fn apply(&mut self, now: Instant, reading: Duration) -> Duration {
+        let due = self
+            .last_sample
+            .is_none_or(|at| now.saturating_duration_since(at) >= PERIOD_SAMPLE_GAP);
+        if due {
+            self.last_sample = Some(now);
+            if self.samples.len() == PERIOD_SAMPLES {
+                self.samples.pop_front();
+            }
+            self.samples.push_back(reading.as_nanos() as u64);
+            if let Some(consensus) = self.consensus() {
+                self.stable = Some(consensus);
+            }
+        }
+        self.stable.unwrap_or(reading)
+    }
+
+    /// The mean of the largest group of agreeing samples, when that group is
+    /// at least half of them.
+    fn consensus(&self) -> Option<Duration> {
+        if self.samples.len() < PERIOD_MIN_SAMPLES {
+            return None;
+        }
+        let mut best: Option<(usize, u64)> = None;
+        for &candidate in &self.samples {
+            let near = |x: &&u64| x.abs_diff(candidate) <= PERIOD_BUCKET_NANOS;
+            let count = self.samples.iter().filter(near).count();
+            if best.is_none_or(|(most, _)| count > most) {
+                best = Some((count, candidate));
+            }
+        }
+        let (count, centre) = best?;
+        if count * 2 < self.samples.len() {
+            return None;
+        }
+        let group: Vec<u64> = self
+            .samples
+            .iter()
+            .copied()
+            .filter(|x| x.abs_diff(centre) <= PERIOD_BUCKET_NANOS)
+            .collect();
+        let mean = group.iter().sum::<u64>() / group.len() as u64;
+        Some(Duration::from_nanos(mean))
+    }
+}
+
 /// The window's frame lock: the setting, the display clock and the schedule.
 #[derive(Default)]
 pub(super) struct FrameLock {
@@ -519,6 +592,7 @@ pub(super) struct FrameLock {
     /// A frame length that differs from the average, and how many frames in
     /// a row have shown it: one odd reading must not move the cadence.
     odd_length: Option<(f64, u32)>,
+    period: PeriodFilter,
     pub schedule: FrameScheduler,
     pub engaged: bool,
     /// Why the lock stands aside, for the overlay and the log.
@@ -594,7 +668,15 @@ impl FrameLock {
             .is_none_or(|clock| clock.display() != display)
         {
             self.clock = clock::DisplayClock::new(display);
+            self.period.reset();
         }
+    }
+
+    /// The display's timing with its period steadied.
+    fn steady_timing(&mut self) -> Option<DisplayTiming> {
+        let mut timing = self.clock.as_ref()?.timing()?;
+        timing.period = self.period.apply(Instant::now(), timing.period);
+        Some(timing)
     }
 
     /// Log a change of reason once. `locked` clears it.
@@ -612,10 +694,10 @@ impl FrameLock {
 
     /// The first thing missing when the display gave no usable timing.
     pub fn why_no_timing(&mut self) -> &'static str {
-        let Some(clock) = self.clock.as_ref() else {
+        if self.clock.is_none() {
             return "no display clock";
-        };
-        let Some(timing) = clock.timing() else {
+        }
+        let Some(timing) = self.steady_timing() else {
             return "no display timing";
         };
         self.diag = format!(
@@ -631,8 +713,8 @@ impl FrameLock {
         }
     }
 
-    pub fn timing(&self) -> Option<(DisplayTiming, Cadence)> {
-        let timing = self.clock.as_ref()?.timing()?;
+    pub fn timing(&mut self) -> Option<(DisplayTiming, Cadence)> {
+        let timing = self.steady_timing()?;
         Some((timing, cadence(timing.period, self.frame_seconds?)?))
     }
 
@@ -768,5 +850,46 @@ mod tests {
             lock.note_machine(frame, seconds);
         }
         assert!((lock.frame_seconds.unwrap() - pal).abs() < 1e-4);
+    }
+    #[test]
+    fn a_jumping_refresh_reading_is_steadied() {
+        let mut filter = PeriodFilter::default();
+        let origin = Instant::now();
+        let good = Duration::from_nanos(8_341_700);
+        let mut last = good;
+        for i in 0..200u64 {
+            let now = origin + Duration::from_millis(16 * i);
+            // Four readings in ten are far off, as under variable refresh.
+            let reading = if i % 10 < 4 {
+                Duration::from_nanos(9_000_000 + (i % 7) * 400_000)
+            } else {
+                good
+            };
+            last = filter.apply(now, reading);
+        }
+        assert!(
+            last.as_nanos().abs_diff(good.as_nanos()) < 30_000,
+            "{last:?}"
+        );
+    }
+
+    #[test]
+    fn the_filter_holds_the_period_while_readings_disagree() {
+        let mut filter = PeriodFilter::default();
+        let origin = Instant::now();
+        let good = Duration::from_nanos(8_333_333);
+        for i in 0..80u64 {
+            filter.apply(origin + Duration::from_millis(16 * i), good);
+        }
+        // Then nothing but scattered readings: the period stays put.
+        let mut last = good;
+        for i in 80..200u64 {
+            let scatter = Duration::from_nanos(8_000_000 + (i * 7919 % 40) * 100_000);
+            last = filter.apply(origin + Duration::from_millis(16 * i), scatter);
+        }
+        assert!(
+            last.as_nanos().abs_diff(good.as_nanos()) < 100_000,
+            "{last:?}"
+        );
     }
 }
