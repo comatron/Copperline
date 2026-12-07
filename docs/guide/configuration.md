@@ -1344,6 +1344,7 @@ status_bar = true     # show the status bar at start (default true)
 track_display = "track"  # floppy counter: "track" (default) or "cylinder" (CYL.SIDE)
 vsync = true          # synchronize desktop presentation to vblank (default true)
 frame_lock = true     # time frames against the display refresh (macOS, Windows; default true, see below)
+beam_race = true      # race the beam, strips shown as the display scans (default true, see docs/internals/beam-racing.md)
 hidpi_texture = true  # draw the presentation texture at device-pixel density (default true)
 ```
 

@@ -108,7 +108,28 @@ pub(super) struct FrameScheduler {
     marks: [Option<Instant>; MARKS],
     /// Sums since the last log line of the stretches between the marks.
     split_marks: [Duration; MARKS + 1],
+    /// Beam-race probe: per strip of the frame in flight, its scan fraction
+    /// (0 = first picture row, 1 = last) and the host time since the frame's
+    /// start at which the strip had been emulated.
+    strips: Vec<(f64, Duration)>,
+    probe_need_sum: Duration,
+    probe_need_worst: Duration,
+    probe_frames: u32,
+    probe_strips: u32,
+    /// Beam racing: when set, the lead before the display's scan of a frame
+    /// that emulation starts (instead of a whole frame's worth).
+    race_lead: Option<Duration>,
 }
+
+/// What painting and uploading one strip is assumed to cost the host in the
+/// beam-race probe (measured 0.1 to 1.2 ms in the strip render test).
+const PROBE_STRIP_COST: Duration = Duration::from_micros(600);
+/// The least time before its scan a raced frame needs to start: emulating and
+/// rendering the first strip.
+const RACE_START_FLOOR: Duration = Duration::from_millis(7);
+
+/// Safety margin a raced strip would keep ahead of the scan in the probe.
+const PROBE_MARGIN: Duration = Duration::from_micros(1500);
 
 /// Number of marks between the end of emulation and the present call.
 pub const MARKS: usize = 3;
@@ -139,8 +160,21 @@ impl FrameScheduler {
         let period = timing.period;
         let frame = period * cadence.refreshes;
         let budget = self.budget(frame);
-        let lead = period + HAND_OVER_SLACK + budget;
-        let mut earliest = now + lead;
+        let lead = match self.race_lead {
+            Some(lead) => lead,
+            None => period + HAND_OVER_SLACK + budget,
+        };
+        // A raced frame cannot start before the previous one finished, which
+        // is well into the previous refresh pair. Asking for the whole lead
+        // from `now` would push every frame one refresh pair back (40 fps);
+        // what the first strip needs is a few milliseconds, and the frame
+        // simply starts as early as it can.
+        let wanted = if self.race_lead.is_some() {
+            lead.min(RACE_START_FLOOR)
+        } else {
+            lead
+        };
+        let mut earliest = now + wanted;
         if let Some(last) = self.last_aim {
             earliest = earliest.max(last + frame - period / 2);
         }
@@ -162,6 +196,46 @@ impl FrameScheduler {
         plan
     }
 
+    /// Beam racing wants (or no longer wants) the next frames planned to
+    /// start `lead` before the scan that shows them.
+    pub fn set_race_lead(&mut self, lead: Option<Duration>) {
+        if self.race_lead != lead {
+            self.race_lead = lead;
+            // A plan made under the other lead is stale.
+            self.planned = None;
+        }
+    }
+
+    /// Whether the plan in force is a beam-race plan.
+    pub fn race_active(&self) -> bool {
+        self.race_lead.is_some()
+    }
+
+    /// The frame in flight: the refresh it is aimed at, the refresh period
+    /// and when its emulation started.
+    pub fn race_anchor(&self) -> Option<(Instant, Duration, Instant)> {
+        self.in_flight
+            .map(|(plan, started)| (plan.aim, plan.period, started))
+    }
+
+    /// The frame in flight was raced strip by strip and its last strip is
+    /// on its way to the display at `now`.
+    pub fn race_done(&mut self, now: Instant) {
+        let Some((plan, started)) = self.in_flight.take() else {
+            return;
+        };
+        self.step_done_at = None;
+        self.present_began = None;
+        self.marks = [None; MARKS];
+        self.strips.clear();
+        if self.work.len() == WORK_WINDOW {
+            self.work.pop_front();
+        }
+        self.work.push_back(now.saturating_duration_since(started));
+        self.frames += 1;
+        self.latest_lead = plan.aim.saturating_duration_since(started);
+    }
+
     /// The planned frame starts now.
     pub fn begin(&mut self, now: Instant) {
         if let Some(plan) = self.planned.take() {
@@ -174,6 +248,21 @@ impl FrameScheduler {
     pub fn step_done(&mut self, now: Instant) {
         if self.in_flight.is_some() {
             self.step_done_at = Some(now);
+        }
+    }
+
+    /// A new frame's strips begin: drop any left from a frame that was never
+    /// handed to the display (a burst of several steps per present).
+    pub fn strips_begin(&mut self) {
+        self.strips.clear();
+    }
+
+    /// The beam-race probe: a strip covering the fraction
+    /// `top` of the picture downwards, has been emulated at `now`.
+    pub fn strip_ready(&mut self, top: f64, now: Instant) {
+        if let Some((_, started)) = self.in_flight {
+            self.strips
+                .push((top, now.saturating_duration_since(started)));
         }
     }
 
@@ -211,6 +300,22 @@ impl FrameScheduler {
             self.split_marks[MARKS] += began.saturating_duration_since(at);
         }
         self.marks = [None; MARKS];
+        if !self.strips.is_empty() {
+            // Had emulation started `need` before the scan reached the first
+            // row, every strip would have been painted and uploaded just in
+            // time for the scan that follows it.
+            let mut need = Duration::ZERO;
+            for (i, &(top, ready)) in self.strips.iter().enumerate() {
+                let deadline = plan.period.mul_f64(top);
+                let done = ready + PROBE_STRIP_COST * (i as u32 + 1) + PROBE_MARGIN;
+                need = need.max(done.saturating_sub(deadline));
+            }
+            self.probe_need_sum += need;
+            self.probe_need_worst = self.probe_need_worst.max(need);
+            self.probe_frames += 1;
+            self.probe_strips = self.strips.len() as u32;
+            self.strips.clear();
+        }
         if let Some(began) = self.present_began.take() {
             self.split_before += began.saturating_duration_since(started);
             self.split_call += now.saturating_duration_since(began);
@@ -237,6 +342,26 @@ impl FrameScheduler {
                 self.late
             )
         })
+    }
+
+    /// The beam-race probe's line, printed with the frame lock's own.
+    pub fn probe_line(&mut self) -> Option<String> {
+        if self.probe_frames == 0 {
+            return None;
+        }
+        let n = f64::from(self.probe_frames);
+        let line = format!(
+            "beam race probe: {} frames in {} strips; emulation would have to start {:.1} ms before the scan on average, {:.1} ms at worst (whole frames now: {:.1} ms)",
+            self.probe_frames,
+            self.probe_strips,
+            self.probe_need_sum.as_secs_f64() * 1000.0 / n,
+            self.probe_need_worst.as_secs_f64() * 1000.0,
+            self.latest_lead.as_secs_f64() * 1000.0,
+        );
+        self.probe_need_sum = Duration::ZERO;
+        self.probe_need_worst = Duration::ZERO;
+        self.probe_frames = 0;
+        Some(line)
     }
 
     /// A summary every few seconds, for the log.

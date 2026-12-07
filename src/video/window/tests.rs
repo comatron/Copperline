@@ -18522,3 +18522,96 @@ fn a_failed_save_keeps_its_file_and_reports_the_failure() {
         Some("Save failed (see log)")
     );
 }
+
+#[test]
+fn row_range_composes_add_up_to_the_whole_frame_copy() {
+    use super::{copy_window_present_frame_rows, window_dst_rows_for_source};
+    // Beam racing composes a frame band by band; every band must write
+    // exactly the rows the whole-frame copy writes there, in every mode.
+    let display_rows = crate::video::PRESENT_HEIGHT_SQUARE;
+    let centre = crate::config::TvCentre { h: 2, v: -2 };
+    let cases: [(usize, Overscan, Option<usize>, bool, usize, usize); 4] = [
+        (
+            1,
+            Overscan::Tv,
+            Some(TV_NTSC_PRESENT_HEIGHT),
+            true,
+            FB_WIDTH,
+            570,
+        ),
+        (
+            2,
+            Overscan::Tv,
+            Some(TV_PAL_PRESENT_HEIGHT),
+            false,
+            FB_WIDTH,
+            570,
+        ),
+        (2, Overscan::Tv, None, false, FB_WIDTH, 570),
+        (1, Overscan::Full, None, false, FB_WIDTH, 400),
+    ];
+    for (scale, overscan, aperture, glass, width, rows) in cases {
+        let fb: Vec<u32> = (0..width * rows)
+            .map(|i| 0xff00_0000 | (i as u32).wrapping_mul(2_654_435_761))
+            .collect();
+        let len = texture_width(scale) * texture_height(scale) * 4;
+        let mut whole = vec![0x5a; len];
+        copy_window_present_frame(
+            &fb,
+            rows,
+            width,
+            &mut whole,
+            scale,
+            overscan,
+            centre,
+            aperture,
+            glass,
+            display_rows,
+        );
+        let mut banded = vec![0x5a; len];
+        let out_rows = display_rows * scale;
+        let mut covered = vec![false; out_rows];
+        for lo in (0..rows).step_by(37) {
+            let hi = (lo + 37).min(rows);
+            let dst = window_dst_rows_for_source(
+                lo,
+                hi,
+                rows,
+                width,
+                scale,
+                overscan,
+                aperture,
+                glass,
+                centre,
+                display_rows,
+            );
+            for y in dst.clone() {
+                covered[y] = true;
+            }
+            copy_window_present_frame_rows(
+                &fb,
+                rows,
+                width,
+                &mut banded,
+                scale,
+                overscan,
+                centre,
+                aperture,
+                glass,
+                display_rows,
+                dst,
+            );
+        }
+        let stride = texture_width(scale) * 4;
+        for y in 0..out_rows {
+            if covered[y] {
+                assert_eq!(
+                    whole[y * stride..(y + 1) * stride],
+                    banded[y * stride..(y + 1) * stride],
+                    "row {y} differs (scale {scale}, {overscan:?})"
+                );
+            }
+        }
+        assert!(covered.iter().filter(|c| **c).count() > out_rows / 2);
+    }
+}

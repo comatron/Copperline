@@ -1632,6 +1632,7 @@ pub(super) fn owner_name_from_code(code: u8) -> &'static str {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn copy_present_frame(
     src_fb: &[u32],
     src_rows: usize,
@@ -1639,6 +1640,28 @@ pub(super) fn copy_present_frame(
     frame: &mut [u8],
     texture_scale: usize,
     display_rows: usize,
+) {
+    copy_present_frame_rows(
+        src_fb,
+        src_rows,
+        src_width,
+        frame,
+        texture_scale,
+        display_rows,
+        0..display_rows * texture_scale,
+    );
+}
+
+/// [`copy_present_frame`] for texture rows `rows` only: every row it writes
+/// is the row the whole-frame copy writes there.
+pub(super) fn copy_present_frame_rows(
+    src_fb: &[u32],
+    src_rows: usize,
+    src_width: usize,
+    frame: &mut [u8],
+    texture_scale: usize,
+    display_rows: usize,
+    rows: std::ops::Range<usize>,
 ) {
     debug_assert!(src_fb.len() >= src_rows * src_width);
     let dst_stride_px = texture_width(texture_scale);
@@ -1652,7 +1675,7 @@ pub(super) fn copy_present_frame(
     // Texture rows outnumber source rows on a HiDPI texture, so runs of
     // them show one source row: a run's later rows copy the row just built.
     let mut built: Option<(usize, usize)> = None;
-    for y in 0..out_rows {
+    for y in rows.start.min(out_rows)..rows.end.min(out_rows) {
         let src_y = screenshot::scaled_source_row(y, src_rows, out_rows);
         let dst_off = y * dst_stride;
         if let Some((built_y, built_off)) = built {
@@ -1787,6 +1810,35 @@ pub(super) fn copy_window_present_frame(
     tube_glass: bool,
     display_rows: usize,
 ) {
+    copy_window_present_frame_rows(
+        src_fb,
+        src_rows,
+        src_width,
+        frame,
+        texture_scale,
+        overscan,
+        tv_centre,
+        tv_aperture_rows,
+        tube_glass,
+        display_rows,
+        0..display_rows * texture_scale,
+    );
+}
+
+/// [`copy_window_present_frame`] for texture rows `rows` only.
+pub(super) fn copy_window_present_frame_rows(
+    src_fb: &[u32],
+    src_rows: usize,
+    src_width: usize,
+    frame: &mut [u8],
+    texture_scale: usize,
+    overscan: Overscan,
+    tv_centre: TvCentre,
+    tv_aperture_rows: Option<usize>,
+    tube_glass: bool,
+    display_rows: usize,
+    rows: std::ops::Range<usize>,
+) {
     // The TV aperture is a standard-scan crop; standard scans always render
     // the classic canvas width. With a monitor bezel drawn the crop widens
     // to the tube aperture: the whole rendered field of the same standard,
@@ -1798,7 +1850,7 @@ pub(super) fn copy_window_present_frame(
             } else {
                 (TV_PRESENT_SOURCE_Y, aperture_rows)
             };
-            copy_tv_aperture_to_window(
+            copy_tv_aperture_to_window_rows(
                 src_fb,
                 src_rows,
                 frame,
@@ -1807,16 +1859,73 @@ pub(super) fn copy_window_present_frame(
                 display_rows,
                 source_y,
                 tv_centre_source_offset(tv_centre),
+                rows,
             )
         }
-        _ => copy_present_frame(
+        _ => copy_present_frame_rows(
             src_fb,
             src_rows,
             src_width,
             frame,
             texture_scale,
             display_rows,
+            rows,
         ),
+    }
+}
+
+/// The texture rows `copy_window_present_frame` fills from presentation
+/// rows `src_lo..src_hi`, as the range from the first to the last of them
+/// (rows between that take other source rows only where the mapping is not
+/// monotonic, which none of the maps is). Empty when none does.
+#[allow(dead_code)]
+pub(super) fn window_dst_rows_for_source(
+    src_lo: usize,
+    src_hi: usize,
+    src_rows: usize,
+    src_width: usize,
+    texture_scale: usize,
+    overscan: Overscan,
+    tv_aperture_rows: Option<usize>,
+    tube_glass: bool,
+    tv_centre: TvCentre,
+    display_rows: usize,
+) -> std::ops::Range<usize> {
+    let out_rows = display_rows * texture_scale;
+    let mapped = match tv_aperture_rows {
+        Some(aperture_rows) if overscan.is_tv() && src_width == FB_WIDTH => {
+            let (source_y, aperture_rows) = if tube_glass {
+                (0, tube_aperture_rows(aperture_rows))
+            } else {
+                (TV_PRESENT_SOURCE_Y, aperture_rows)
+            };
+            let (_, source_y_offset) = tv_centre_source_offset(tv_centre);
+            Some((aperture_rows, source_y, source_y_offset))
+        }
+        _ => None,
+    };
+    let source_of = |y: usize| -> Option<usize> {
+        match mapped {
+            Some((aperture_rows, source_y, source_y_offset)) => {
+                tv_aperture_source_row(y, display_rows, texture_scale, aperture_rows)
+                    .map(|crop_y| (source_y + crop_y).min(src_rows - 1) as i32 + source_y_offset)
+                    .filter(|src_y| (0..src_rows as i32).contains(src_y))
+                    .map(|src_y| src_y as usize)
+            }
+            None => Some(screenshot::scaled_source_row(y, src_rows, out_rows)),
+        }
+    };
+    let mut first = None;
+    let mut last = None;
+    for y in 0..out_rows {
+        if source_of(y).is_some_and(|s| (src_lo..src_hi).contains(&s)) {
+            first.get_or_insert(y);
+            last = Some(y);
+        }
+    }
+    match (first, last) {
+        (Some(a), Some(b)) => a..b + 1,
+        _ => 0..0,
     }
 }
 
@@ -1861,6 +1970,7 @@ pub(super) fn picture_canvas_rect(picture: [f32; 4]) -> (usize, usize, usize, us
 /// `tv_centre_source_offset`); glass pushed past the captured raster is
 /// unscanned and stays black.
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub(super) fn copy_tv_aperture_to_window(
     src_fb: &[u32],
     src_rows: usize,
@@ -1870,6 +1980,32 @@ pub(super) fn copy_tv_aperture_to_window(
     present_rows: usize,
     source_y: usize,
     source_offset: (i32, i32),
+) {
+    copy_tv_aperture_to_window_rows(
+        src_fb,
+        src_rows,
+        frame,
+        texture_scale,
+        aperture_rows,
+        present_rows,
+        source_y,
+        source_offset,
+        0..present_rows * texture_scale,
+    );
+}
+
+/// [`copy_tv_aperture_to_window`] for texture rows `rows` only.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn copy_tv_aperture_to_window_rows(
+    src_fb: &[u32],
+    src_rows: usize,
+    frame: &mut [u8],
+    texture_scale: usize,
+    aperture_rows: usize,
+    present_rows: usize,
+    source_y: usize,
+    source_offset: (i32, i32),
+    rows: std::ops::Range<usize>,
 ) {
     debug_assert!(src_fb.len() >= src_rows * FB_WIDTH);
     let (source_x_offset, source_y_offset) = source_offset;
@@ -1902,7 +2038,7 @@ pub(super) fn copy_tv_aperture_to_window(
     // The texture rows outnumber the aperture's, so runs of them show
     // one source row: a run's later rows copy the row just built.
     let mut built: Option<(usize, usize)> = None;
-    for y in 0..out_rows {
+    for y in rows.start.min(out_rows)..rows.end.min(out_rows) {
         let dst_off = y * dst_stride;
         let src_y = tv_aperture_source_row(y, present_rows, texture_scale, aperture_rows)
             .map(|crop_y| (source_y + crop_y).min(src_rows - 1) as i32 + source_y_offset)

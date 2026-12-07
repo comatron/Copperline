@@ -116,6 +116,9 @@ pub struct Emulator {
     /// when frame-granular execution resumes.
     realtime_quantum_remaining: usize,
     realtime_quantum_cpu_idle: bool,
+    /// While set, a frame-aligned step stops at this beam line of the frame
+    /// in progress instead of at the frame boundary (see `step_frame_to_line`).
+    strip_stop_line: Option<u32>,
     /// Monotonic count of retired CPU instructions since power-on -- the
     /// position coordinate for reverse debugging. Kept outside the
     /// serialized machine state so capturing it is free and the save-state
@@ -522,6 +525,7 @@ impl Emulator {
             real_pacing_profile: RealPacingProfile::new(),
             realtime_quantum_remaining: 0,
             realtime_quantum_cpu_idle: false,
+            strip_stop_line: None,
             retired_instructions: 0,
             tt_ring: None,
             snapshot_size_hint: std::sync::atomic::AtomicUsize::new(0),
@@ -2975,10 +2979,16 @@ impl Emulator {
         if !self.runahead_speculative {
             self.stats.frames += 1;
         }
-        // Capture a reverse-debug snapshot at this frame boundary when one is
-        // due (no-op unless reverse mode is armed). Frame boundaries are the
-        // only safe capture points -- mid-frame the renderer capture buffers
-        // are inconsistent (see M68kMachine::write_state).
+        self.frame_boundary_bookkeeping()?;
+        Ok(reached)
+    }
+
+    /// What a finished frame owes the rest of the machine: reverse-debug
+    /// capture, watch evaluation, profile and coverage feeds. Only valid at a
+    /// frame boundary -- mid-frame the renderer capture buffers are
+    /// inconsistent (see M68kMachine::write_state).
+    fn frame_boundary_bookkeeping(&mut self) -> Result<()> {
+        // Reverse-debug snapshot when one is due (no-op unless armed).
         self.tt_capture_if_due()?;
         // Evaluate a time-targeted reverse watchpoint when its target is
         // reached (no-op unless armed).
@@ -3003,7 +3013,40 @@ impl Emulator {
                 self.machine.sr()
             );
         }
-        Ok(reached)
+        Ok(())
+    }
+
+    /// Frame-aligned stepping in strips: run the frame in progress until the
+    /// beam reaches `line` (or the frame ends, whichever comes first) and
+    /// report whether the frame ended. Machine state at the frame end is the
+    /// same as after `step_frame`; pacing and frame statistics are touched
+    /// only when the frame ends. Without frame-aligned stepping this is a
+    /// plain `step_frame` and always reports the frame as ended.
+    pub fn step_frame_to_line(&mut self, line: u32) -> Result<bool> {
+        if !self.steps_whole_frames() {
+            self.step_frame()?;
+            return Ok(true);
+        }
+        if self.stats.started_at.is_none() {
+            self.stats.started_at = Some(crate::timebase::Instant::now());
+        }
+        let start_frame = self.bus().emulated_frames();
+        let pace = self.pending_pace;
+        self.strip_stop_line = Some(line);
+        let stepped = self.step_real_until(None);
+        self.strip_stop_line = None;
+        stepped?;
+        let ended = self.bus().emulated_frames() != start_frame;
+        if ended {
+            if !self.runahead_speculative {
+                self.stats.frames += 1;
+            }
+            self.frame_boundary_bookkeeping()?;
+        } else {
+            // A strip is not a frame: leave the pacing target where it was.
+            self.pending_pace = pace;
+        }
+        Ok(ended)
     }
 
     fn step_real_until(&mut self, pc_outside: Option<(u32, u32)>) -> Result<bool> {
@@ -3066,6 +3109,11 @@ impl Emulator {
             }
             if whole_frame && self.bus().emulated_frames() != start_frame {
                 break;
+            }
+            if let Some(line) = self.strip_stop_line {
+                if self.bus().agnus.vpos >= line {
+                    break;
+                }
             }
         }
         self.end_wait_loop();
@@ -7044,6 +7092,65 @@ mod tests {
                 costs
             );
             assert_eq!(differing, 0, "{program}");
+        }
+    }
+
+    /// Stepping a frame in strips must leave the machine exactly where one
+    /// whole-frame step does: same state blob, frame count and time.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "boots whole machines; use --profile ci")]
+    fn a_frame_stepped_in_strips_ends_like_a_whole_frame() {
+        const STRIPS: u32 = 8;
+        const FRAMES: usize = 6;
+        let machines = [
+            (
+                "ddfprobe-sotb.bin",
+                "OCS",
+                "68000",
+                "chip = \"512K\"\nslow = \"512K\"",
+            ),
+            ("hamprobe-aga6.bin", "AGA", "68EC020", "chip = \"2M\""),
+        ];
+        for (program, chipset, cpu, memory) in machines {
+            let mut whole = probe_machine(program, chipset, cpu, memory);
+            let mut strips = probe_machine(program, chipset, cpu, memory);
+            // Both start at the same frame boundary (same deterministic boot).
+            assert_eq!(
+                whole.bus().emulated_frames(),
+                strips.bus().emulated_frames()
+            );
+            for frame in 0..FRAMES {
+                whole.step_frame().unwrap();
+                let lines = strips.bus().agnus.current_frame_lines();
+                let mut n = 1;
+                loop {
+                    let line = lines * n / STRIPS;
+                    if strips.step_frame_to_line(line).unwrap() {
+                        break;
+                    }
+                    n += 1;
+                    assert!(n <= STRIPS * 4, "{program}: frame {frame} never ended");
+                }
+                assert_eq!(
+                    whole.bus().emulated_frames(),
+                    strips.bus().emulated_frames(),
+                    "{program} frame {frame}"
+                );
+                assert_eq!(
+                    whole.bus().emulated_seconds().to_bits(),
+                    strips.bus().emulated_seconds().to_bits(),
+                    "{program} frame {frame}"
+                );
+                assert_eq!(
+                    whole.machine.pc(),
+                    strips.machine.pc(),
+                    "{program} frame {frame}"
+                );
+                assert!(
+                    whole.runahead_snapshot().unwrap() == strips.runahead_snapshot().unwrap(),
+                    "{program}: state differs after frame {frame}"
+                );
+            }
         }
     }
 

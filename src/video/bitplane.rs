@@ -4575,7 +4575,6 @@ impl RenderInput {
     /// The returned bundle covers those lines, after one lead row (see
     /// [`Self::from_bus_in_progress`]) when `first` is not the capture's
     /// first line; [`Self::visible_start_vpos`] says where row 0 sits.
-    #[cfg(test)]
     pub(crate) fn from_bus_strip(bus: &Bus, first: u32, last: u32) -> Self {
         let mut input = Self::from_bus_in_progress_range(bus, Some(first), Some(last));
         let rows = (last + 1).saturating_sub(input.visible_start_vpos) as usize;

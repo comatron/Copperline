@@ -348,6 +348,7 @@ impl RawConfig {
         take(&mut self.display.scaling, &overlay.display.scaling);
         take(&mut self.display.vsync, &overlay.display.vsync);
         take(&mut self.display.frame_lock, &overlay.display.frame_lock);
+        take(&mut self.display.beam_race, &overlay.display.beam_race);
         take(&mut self.display.autocrop, &overlay.display.autocrop);
         take(&mut self.display.menu_scale, &overlay.display.menu_scale);
         take(&mut self.display.shader, &overlay.display.shader);
@@ -540,6 +541,10 @@ pub(crate) struct RawDisplay {
     /// Time frames against the display's refresh (default false).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) frame_lock: Option<bool>,
+    /// Race the beam: show each frame in strips as the display scans it
+    /// (default true; needs the frame lock engaged, otherwise it stands by).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) beam_race: Option<bool>,
     /// Draw the presentation texture at the display's device-pixel
     /// density (default true); false draws it at canvas resolution.
     #[serde(skip_serializing_if = "Option::is_none")]

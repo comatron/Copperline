@@ -1836,6 +1836,8 @@ pub struct App {
     vsync: bool,
     /// Frame timing against the display's refresh (`[display] frame_lock`).
     frame_lock: frame_lock::FrameLock,
+    /// Beam racing on the shader/bezel path (`COPPERLINE_BEAM_RACE`).
+    race: beam_race::BeamRace,
     /// A latency auto-tune in progress.
     auto_tune: Option<auto_tune::AutoTune>,
     /// The live audio lead an auto-tune settled on, to be kept.
@@ -2469,6 +2471,7 @@ enum PresentPass {
 }
 
 /// The CRT and bezel passes' inputs for one frame.
+#[derive(Clone)]
 struct CrtPresent {
     kind: crate::config::ShaderKind,
     style: BezelStyle,
@@ -2492,6 +2495,16 @@ struct CrtPresent {
 /// `pixels` returns as `Ok(())` without submitting. An upload made before
 /// the acquire would leave one staged copy of the frame behind for every
 /// frame the window stays hidden.
+/// `COPPERLINE_BEAM_RACE_PROBE=1`: emulate each frame in strips and log how
+/// early emulation would have to start for every strip to be ready before the
+/// display's scan reaches it. Presentation is unchanged. A diagnostic for the
+/// beam-racing work (`docs/internals/beam-racing.md`); not for debugger
+/// stepping or run-ahead.
+fn beam_probe() -> bool {
+    static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PROBE.get_or_init(|| crate::envcfg::flag("COPPERLINE_BEAM_RACE_PROBE"))
+}
+
 fn present_job(
     gpu: &mut Gpu,
     notify: Option<&Window>,
@@ -3270,6 +3283,32 @@ fn free_space_for_new_file(path: &std::path::Path) -> Option<u64> {
 }
 
 impl App {
+    /// One emulated frame in eight strips, noting when each was ready (see
+    /// `beam_probe`). The machine ends the frame exactly as `step_frame` would.
+    fn step_frame_probing_strips(&mut self) -> anyhow::Result<()> {
+        const STRIPS: u32 = 8;
+        let lines = self.emu.bus().agnus.current_frame_lines();
+        // Rough first picture line (PAL / NTSC); only used to place the
+        // strips on the scan, so the probe reads in the right ballpark.
+        let first = if lines >= 300 { 44 } else { 36 };
+        let visible = f64::from((lines - first).max(1));
+        let mut above = 0u32;
+        self.frame_lock.schedule.strips_begin();
+        for n in 1..=STRIPS {
+            let line = lines * n / STRIPS;
+            let ended = self.emu.step_frame_to_line(line)?;
+            let top = (f64::from(above.saturating_sub(first)) / visible).min(1.0);
+            self.frame_lock
+                .schedule
+                .strip_ready(top, crate::timebase::Instant::now());
+            above = line;
+            if ended {
+                return Ok(());
+            }
+        }
+        self.emu.step_frame_to_line(u32::MAX).map(|_| ())
+    }
+
     pub fn new(
         emu: Emulator,
         power_on: bool,
@@ -3589,6 +3628,7 @@ impl App {
             auto_tune: None,
             tuned_lead_ms: None,
             ui_held: false,
+            race: beam_race::BeamRace::new(machine_config.display.beam_race.unwrap_or(true)),
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
@@ -7044,6 +7084,43 @@ impl ApplicationHandler for App {
                                 if let Err(e) = &result {
                                     log_present_error(e);
                                 }
+                                if self.race.enabled {
+                                    let mut unclean: Option<&'static str> = None;
+                                    let checks: [(bool, &'static str); 11] = [
+                                        (rtg_gpu, "an RTG screen"),
+                                        (debug_layout, "the debugger layout"),
+                                        (self.ui.active(), "a menu or panel is open"),
+                                        (osd.is_some(), "an on-screen message (OSD) is showing"),
+                                        (!guest_overlay.is_empty(), "a guest overlay"),
+                                        (self.perf_overlay, "the performance overlay"),
+                                        (self.drop_hover, "a file is dragged over the window"),
+                                        (recording, "a recording is running"),
+                                        (
+                                            self.tint_lut.is_some(),
+                                            "a colour tint/adjustment is set",
+                                        ),
+                                        (kbd_panel.is_some(), "the keyboard panel"),
+                                        (
+                                            worker_copy || capture_path.is_some(),
+                                            "a worker or capture",
+                                        ),
+                                    ];
+                                    for (on, why) in checks {
+                                        if on {
+                                            unclean = Some(why);
+                                            break;
+                                        }
+                                    }
+                                    #[cfg(feature = "mt32")]
+                                    if mt32_panel.is_some() {
+                                        unclean = Some("the MT-32 panel");
+                                    }
+                                    #[cfg(feature = "coppersynth")]
+                                    if csynth_panel.is_some() {
+                                        unclean = Some("the CoppeSynth panel");
+                                    }
+                                    self.race.capture(&job, unclean);
+                                }
                                 if let Some(path) = capture_path {
                                     let saved =
                                         result.map_err(anyhow::Error::from).and_then(|_| {
@@ -7365,6 +7442,8 @@ impl ApplicationHandler for App {
                 );
             }
             let now = crate::timebase::Instant::now();
+            let (race_frames, _, race_budget) = self.burst_frames(false);
+            self.race_armed(race_frames > 1 || race_budget.is_some());
             let plan = self.frame_lock.schedule.plan(now, timing, cadence);
             // Block for no longer than the last millisecond, so keys arriving
             // meanwhile are still delivered ahead of this frame.
@@ -7383,6 +7462,12 @@ impl ApplicationHandler for App {
                 .log_line(crate::timebase::Instant::now())
             {
                 info!("{line}");
+                if let Some(probe) = self.frame_lock.schedule.probe_line() {
+                    info!("{probe}");
+                }
+                if let Some(line) = self.race.log_line() {
+                    info!("{line}");
+                }
             }
         } else if self.frame_lock.engaged {
             self.frame_lock.disengage();
@@ -7504,10 +7589,27 @@ impl ApplicationHandler for App {
                         self.emu
                             .route_runahead_audio(frames_done + 1 == total_frames);
                     }
+                    let probing = runahead == 0 && beam_probe() && self.frame_lock.engaged;
+                    let racing = total_frames == 1
+                        && runahead == 0
+                        && self.race.enabled
+                        && self.frame_lock.schedule.race_active();
                     #[cfg(feature = "control")]
-                    let step = self.control_step_frame();
+                    let step = if racing {
+                        self.race_step_frame()
+                    } else if probing {
+                        self.step_frame_probing_strips()
+                    } else {
+                        self.control_step_frame()
+                    };
                     #[cfg(not(feature = "control"))]
-                    let step = self.emu.step_frame();
+                    let step = if racing {
+                        self.race_step_frame()
+                    } else if probing {
+                        self.step_frame_probing_strips()
+                    } else {
+                        self.emu.step_frame()
+                    };
                     if let Err(e) = step {
                         error!("emulator step halted: {e:?}");
                         self.cpu_halted = true;
@@ -7669,8 +7771,9 @@ impl ApplicationHandler for App {
         }
         // While powered off, leave the parked test screen in place; the
         // emulator is not advancing, so there is no new frame to show.
-        let rendered =
-            self.powered_on && (runahead_presented || self.render_emulated_frame_if_needed());
+        let rendered_in_race = std::mem::take(&mut self.race.rendered_early);
+        let rendered = self.powered_on
+            && (runahead_presented || self.render_emulated_frame_if_needed() || rendered_in_race);
         self.tick_auto_tune(running, pass_work.unwrap_or_else(|| work_started.elapsed()));
         self.stop_failed_recording();
         self.capture_clip_frame(rendered);
@@ -9108,6 +9211,7 @@ mod app_netplay;
 mod app_states;
 #[cfg(feature = "update-check")]
 mod app_update;
+mod beam_race;
 use app_media::DropTarget;
 use app_nav::{cycle_hold_delay, PadNav};
 use native_dialog::{PickDir, PickRequest};
