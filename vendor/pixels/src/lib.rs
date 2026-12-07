@@ -119,6 +119,11 @@ pub struct Pixels<'win> {
     // Pixel buffer
     pixels: Vec<u8>,
 
+    /// Copperline: the rows `[first, last)` the next render uploads in place
+    /// of the whole buffer, packed `first << 32 | last`; 0 means all rows.
+    /// Consumed (reset) by every render.
+    dirty_rows: std::sync::atomic::AtomicU64,
+
     // The inverse of the scaling matrix used by the renderer
     // Used to convert physical coordinates back to pixel coordinates (for the mouse)
     scaling_matrix_inverse: ultraviolet::Mat4,
@@ -484,6 +489,18 @@ impl<'win> Pixels<'win> {
         self.reconfigure_surface();
     }
 
+    /// Copperline: make the next render upload only rows `first..last` of the
+    /// pixel buffer. The request is consumed by that render.
+    pub fn upload_rows_next(&self, first: u32, last: u32) {
+        let packed = if last > first {
+            (u64::from(first) << 32) | u64::from(last)
+        } else {
+            0
+        };
+        self.dirty_rows
+            .store(packed, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Draw this pixel buffer to the configured [`SurfaceTexture`].
     ///
     /// # Errors
@@ -568,6 +585,11 @@ impl<'win> Pixels<'win> {
             &PixelsContext,
         ) -> Result<(), DynError>,
     {
+        // Taken before anything can return early, so a request never
+        // outlives the render it was made for.
+        let dirty = self
+            .dirty_rows
+            .swap(0, std::sync::atomic::Ordering::Relaxed);
         // The compiler demands that `frame` is initialized, even though the loop can only exit with
         // it fully initialized.
         let mut frame = Err(Error::GetSurface(GetSurfaceError::Init));
@@ -621,21 +643,37 @@ impl<'win> Pixels<'win> {
         // Update the pixel buffer texture view
         let bytes_per_row =
             (self.context.texture_extent.width as f32 * self.context.texture_format_size) as u32;
-        self.context.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.context.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y: 0, z: 0 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &self.pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(self.context.texture_extent.height),
-            },
-            self.context.texture_extent,
-        );
+        let height = self.context.texture_extent.height;
+        let (first, last) = if dirty == 0 {
+            (0, height)
+        } else {
+            (((dirty >> 32) as u32).min(height), ((dirty & 0xFFFF_FFFF) as u32).min(height))
+        };
+        if last > first {
+            self.context.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.context.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: first,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &self.pixels[first as usize * bytes_per_row as usize..],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(last - first),
+                },
+                wgpu::Extent3d {
+                    width: self.context.texture_extent.width,
+                    height: last - first,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
 
         let view = frame
             .texture

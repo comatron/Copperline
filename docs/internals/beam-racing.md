@@ -84,3 +84,20 @@ The pieces that do not exist, and why each is the hard part:
 
 Steps 2 and 3 can be checked headlessly; step 4 needs a display and a log
 from the real machine.
+
+
+## Groundwork for the CRT-shader and bezel path
+
+- `vendor/pixels`: `Pixels::upload_rows_next(first, last)` makes the next
+  render upload only those texture rows instead of the whole buffer (the
+  request is consumed by that render).
+- `present.rs`: `copy_present_frame_rows`, `copy_tv_aperture_to_window_rows`
+  and `copy_window_present_frame_rows` compose a row range of the presented
+  texture; `window_dst_rows_for_source` maps presentation rows to the
+  texture rows they land on. The unit test
+  `row_range_composes_add_up_to_the_whole_frame_copy` checks that banded
+  composing equals the whole-frame copy for plain, TV-aperture and
+  tube-glass modes.
+
+Nothing uses these yet; the strip engine, the redraw path that presents a
+partial picture, and the controller are still to be written.

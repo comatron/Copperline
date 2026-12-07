@@ -390,6 +390,7 @@ impl<'req, 'dev, 'win, W: wgpu::WindowHandle + raw_window_handle::HasDisplayHand
             surface_texture_format,
             blend_state,
             pixels,
+            dirty_rows: std::sync::atomic::AtomicU64::new(0),
             scaling_matrix_inverse,
             alpha_mode,
         };
