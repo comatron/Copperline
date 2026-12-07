@@ -153,3 +153,12 @@ much later in the scan, which for a 120 Hz display means three quarters down. Th
 therefore share the top 75 % of the picture (default two strips, so one strip of 75 %) and
 the last 25 % is caught up from the finished frame. Even strips of half the picture left only
 about 4 ms for that work and the bottom third arrived late, showing the previous frame.
+
+## Planning a raced frame
+
+`FrameScheduler::plan` used to ask for the whole lead (up to 14 ms) from the moment the
+previous frame finished. A raced frame finishes well into its refresh pair (the last
+quarter is caught up at 75 % of the scan), so `now + lead` fell past the next pair and
+every frame was aimed one pair later: 40 fps, speed 0.67, and the picture lagged. A raced
+plan now asks for at most 7 ms (the first strip's emulation and render) from `now`; the
+frame starts as early as it can and the lead only moves its nominal start.

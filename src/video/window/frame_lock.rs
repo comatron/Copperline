@@ -124,6 +124,10 @@ pub(super) struct FrameScheduler {
 /// What painting and uploading one strip is assumed to cost the host in the
 /// beam-race probe (measured 0.1 to 1.2 ms in the strip render test).
 const PROBE_STRIP_COST: Duration = Duration::from_micros(600);
+/// The least time before its scan a raced frame needs to start: emulating and
+/// rendering the first strip.
+const RACE_START_FLOOR: Duration = Duration::from_millis(7);
+
 /// Safety margin a raced strip would keep ahead of the scan in the probe.
 const PROBE_MARGIN: Duration = Duration::from_micros(1500);
 
@@ -160,7 +164,17 @@ impl FrameScheduler {
             Some(lead) => lead,
             None => period + HAND_OVER_SLACK + budget,
         };
-        let mut earliest = now + lead;
+        // A raced frame cannot start before the previous one finished, which
+        // is well into the previous refresh pair. Asking for the whole lead
+        // from `now` would push every frame one refresh pair back (40 fps);
+        // what the first strip needs is a few milliseconds, and the frame
+        // simply starts as early as it can.
+        let wanted = if self.race_lead.is_some() {
+            lead.min(RACE_START_FLOOR)
+        } else {
+            lead
+        };
+        let mut earliest = now + wanted;
         if let Some(last) = self.last_aim {
             earliest = earliest.max(last + frame - period / 2);
         }
