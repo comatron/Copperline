@@ -178,3 +178,11 @@ present uploads the whole presentation buffer as it stands (strips composed so f
 rows below), so the plain path looks exactly like the ordinary one, including the rows the
 aperture crop leaves black in the window texture. Racing stands down if the picture is a
 native glass rather than the presentation buffer.
+
+## Rows below the last strip
+
+The strips cover the top three quarters of the picture. In every strip
+present the rows below them are not rendered yet in that frame, and the
+raw field holds nothing current there. They are taken from the previous
+exact frame (what the picture shows at that moment) instead, so the bottom
+strip no longer shows stale or black rows before the catch-up replaces it.

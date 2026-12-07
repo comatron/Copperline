@@ -835,6 +835,16 @@ impl App {
             race.present[2 * y * FB_WIDTH..(2 * y + 1) * FB_WIDTH].copy_from_slice(row);
             race.present[(2 * y + 1) * FB_WIDTH..(2 * y + 2) * FB_WIDTH].copy_from_slice(row);
         }
+        // Rows below this strip were not rendered in this frame: `field`
+        // holds nothing current there. Take them from the previous exact
+        // frame (what the picture shows now), or they would be uploaded
+        // stale and flicker until the catch-up.
+        let shift = crate::video::present_common::presentation_source_y_offset(v0);
+        let tail = (2 * (into + count + shift)).min(out_rows);
+        if self.present_fb.len() >= out_rows * FB_WIDTH {
+            race.present[tail * FB_WIDTH..out_rows * FB_WIDTH]
+                .copy_from_slice(&self.present_fb[tail * FB_WIDTH..out_rows * FB_WIDTH]);
+        }
         let mut first_row = None;
         let mut last_row = 0;
         for y in 0..out_rows {
