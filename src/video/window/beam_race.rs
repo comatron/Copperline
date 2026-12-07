@@ -390,6 +390,16 @@ impl App {
         let v_window = self.emu.bus().frame_presentation_v_window();
         let rows_field = geometry.visible_lines as u32;
         let strips = self.race.strips.min(rows_field.max(1));
+        // The strips share the top three quarters of the picture; the last
+        // quarter comes from the finished frame, which needs the time that
+        // quarter of the scan gives it (the frame cannot be finished sooner).
+        let bound = |j: u32| -> u32 {
+            if j >= strips {
+                rows_field
+            } else {
+                rows_field * 3 * j / (4 * (strips - 1).max(1))
+            }
+        };
         let texture_scale = match self.render.as_ref() {
             Some(r) => r.texture_scale,
             None => return self.emu.step_frame(),
@@ -429,8 +439,8 @@ impl App {
         };
 
         for j in 0..strips {
-            let first = v0 + rows_field * j / strips;
-            let last = v0 + rows_field * (j + 1) / strips - 1;
+            let first = v0 + bound(j);
+            let last = v0 + bound(j + 1) - 1;
             let ended = self.emu.step_frame_to_line(last + 1)?;
             if ended {
                 // The frame ended before this strip could be looked at
@@ -450,7 +460,7 @@ impl App {
                 self.race.stats.unchanged += 1;
                 continue;
             };
-            let top = f64::from(j) / f64::from(strips);
+            let top = f64::from(bound(j)) / f64::from(rows_field.max(1));
             let Some(shown) = self.race_show(
                 template, &setup, false, first_row, last_row, top, work_began,
             ) else {
@@ -500,8 +510,7 @@ impl App {
                 Some(first_row) => {
                     // The last strip always comes from the finished frame;
                     // only differences above it are unexpected.
-                    let expected_from =
-                        present_rows * (strips as usize - 1) / strips as usize - present_rows / 50;
+                    let expected_from = present_rows * 3 / 4 - present_rows / 50;
                     if first_row >= expected_from {
                         self.race.stats.equal += 1;
                     } else {

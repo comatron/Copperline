@@ -143,3 +143,13 @@ before and no lead could absorb it (the next strip starts only after the previou
 presented at its scan time). Two strips leave 4.15 ms against roughly 3.7 ms of work and
 are the default. The "equal" count now includes frames where only the last strip differs,
 which is expected.
+
+## Strip layout: three quarters raced, last quarter from the finished frame
+
+The last part of the picture can only be shown once the frame has finished: the rest of
+the emulation, the exact render, the compose and the present take about 4 ms. That work
+starts when the previous strip is presented, so the last strip must begin at least that
+much later in the scan, which for a 120 Hz display means three quarters down. The strips
+therefore share the top 75 % of the picture (default two strips, so one strip of 75 %) and
+the last 25 % is caught up from the finished frame. Even strips of half the picture left only
+about 4 ms for that work and the bottom third arrived late, showing the previous frame.
