@@ -191,7 +191,13 @@ impl FrameScheduler {
         }
     }
 
-    /// The beam-race probe: strip `index` of `count`, covering the fraction
+    /// A new frame's strips begin: drop any left from a frame that was never
+    /// handed to the display (a burst of several steps per present).
+    pub fn strips_begin(&mut self) {
+        self.strips.clear();
+    }
+
+    /// The beam-race probe: a strip covering the fraction
     /// `top` of the picture downwards, has been emulated at `now`.
     pub fn strip_ready(&mut self, top: f64, now: Instant) {
         if let Some((_, started)) = self.in_flight {

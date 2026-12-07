@@ -3290,6 +3290,7 @@ impl App {
         let first = if lines >= 300 { 44 } else { 36 };
         let visible = f64::from((lines - first).max(1));
         let mut above = 0u32;
+        self.frame_lock.schedule.strips_begin();
         for n in 1..=STRIPS {
             let line = lines * n / STRIPS;
             let ended = self.emu.step_frame_to_line(line)?;
