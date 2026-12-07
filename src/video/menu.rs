@@ -65,6 +65,7 @@ pub enum MenuAction {
     TogglePerfOverlay,
     ToggleVsync,
     ToggleFrameLock,
+    ToggleBeamRace,
     ToggleAutoTune,
 
     // Media.
@@ -503,6 +504,7 @@ pub struct MenuState<'a> {
     pub perf_overlay: bool,
     pub vsync: bool,
     pub frame_lock: bool,
+    pub beam_race: bool,
     /// The ASIO buffer (frames) and sample rate (Hz) in force; 0 = driver.
     pub asio_buffer: u32,
     pub asio_rate: u32,
@@ -973,6 +975,12 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
             "Frame Lock",
             MenuAction::ToggleFrameLock,
             s.frame_lock,
+        ));
+        // Beam racing needs the frame lock (it stands by on its own without).
+        rows.push(MenuRow::toggle(
+            "Beam Racing",
+            MenuAction::ToggleBeamRace,
+            s.beam_race,
         ));
     }
     rows
@@ -1632,6 +1640,7 @@ mod tests {
             perf_overlay: false,
             vsync: true,
             frame_lock: false,
+            beam_race: false,
             asio_buffer: 0,
             asio_rate: 0,
             auto_tune: false,

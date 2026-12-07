@@ -686,6 +686,10 @@ the guest. Overlay panels remain modal: their keys and clicks stay in the UI.
 
 ### Input Settings
 
+- **Beam Racing** (`[display] beam_race`, on by default) shows each frame
+  in strips while the display scans it, for the lowest input-to-screen delay.
+  It needs the frame lock engaged and TV overscan, and stands by while an
+  on-screen message, the keyboard panel or the performance overlay is shown.
 - **Port 1 Device / Port 2 Device**: hot-plug the controller in a game
   port -- **Mouse**, **Gamepad Mouse** (port 1 only), **Joystick**,
   **CD32 Pad**, **Analogue**, **Light Pen**, or **None**; see

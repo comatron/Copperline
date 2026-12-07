@@ -337,6 +337,24 @@ impl App {
         true
     }
 
+    /// The menu's Beam Racing switch (Video Settings), kept in the config.
+    pub(super) fn toggle_beam_race(&mut self) {
+        let enabled = !self.race.enabled;
+        self.race.enabled = enabled;
+        self.machine_config.display.beam_race = Some(enabled);
+        if enabled {
+            self.race.dead = false;
+            self.race.reason = None;
+            self.race.cooldown = 0;
+            self.show_osd("Beam racing: on (needs frame lock, TV overscan)");
+        } else {
+            self.frame_lock.schedule.set_race_lead(None);
+            self.race_restore_present_mode();
+            self.show_osd("Beam racing: off");
+        }
+        self.request_redraw();
+    }
+
     fn race_control_attached(&self) -> bool {
         #[allow(unused_mut)]
         let mut attached = false;
