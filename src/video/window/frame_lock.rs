@@ -96,6 +96,9 @@ pub(super) struct FrameScheduler {
     logged: Option<(Instant, u64, u64)>,
     /// When the present call of the frame in flight began.
     present_began: Option<Instant>,
+    /// When the emulation of the frame in flight finished.
+    step_done_at: Option<Instant>,
+    split_step: Duration,
     /// Sums since the last log line of the work before the present call and
     /// of the call itself (which can block on the display), and their count.
     split_before: Duration,
@@ -160,6 +163,13 @@ impl FrameScheduler {
         }
     }
 
+    /// The emulation of the frame started last finished at `now`.
+    pub fn step_done(&mut self, now: Instant) {
+        if self.in_flight.is_some() {
+            self.step_done_at = Some(now);
+        }
+    }
+
     /// The present call of the frame started last begins at `now`.
     pub fn present_starting(&mut self, now: Instant) {
         if self.in_flight.is_some() {
@@ -172,6 +182,9 @@ impl FrameScheduler {
         let Some((plan, started)) = self.in_flight.take() else {
             return;
         };
+        if let Some(done) = self.step_done_at.take() {
+            self.split_step += done.saturating_duration_since(started);
+        }
         if let Some(began) = self.present_began.take() {
             self.split_before += began.saturating_duration_since(started);
             self.split_call += now.saturating_duration_since(began);
@@ -213,16 +226,19 @@ impl FrameScheduler {
         let n = self.split_frames.max(1);
         let before = self.split_before.as_secs_f64() * 1000.0 / f64::from(n);
         let call = self.split_call.as_secs_f64() * 1000.0 / f64::from(n);
+        let step = self.split_step.as_secs_f64() * 1000.0 / f64::from(n);
+        self.split_step = Duration::ZERO;
         self.split_before = Duration::ZERO;
         self.split_call = Duration::ZERO;
         self.split_frames = 0;
         Some(format!(
-            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms (average: {:.1} ms before the present call, {:.1} ms in it)",
+            "frame lock: {} frames, {} late; input to refresh {:.1} ms, work budget {:.1} ms (average: {:.1} ms emulating, {:.1} ms from there to the present call, {:.1} ms in it)",
             self.frames - frames,
             self.late - late,
             self.latest_lead.as_secs_f64() * 1000.0,
             self.budget(Duration::from_secs(1)).as_secs_f64() * 1000.0,
-            before,
+            step,
+            (before - step).max(0.0),
             call,
         ))
     }

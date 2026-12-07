@@ -7514,6 +7514,9 @@ impl ApplicationHandler for App {
                         self.control_emit_events();
                     }
                     frames_done += 1;
+                    self.frame_lock
+                        .schedule
+                        .step_done(crate::timebase::Instant::now());
                     if runahead > 0 && frames_done == 1 {
                         anchor_end_seconds = Some(self.emu.bus().emulated_seconds());
                         match self.emu.runahead_snapshot() {
