@@ -970,17 +970,16 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
     ];
     // Frame Lock needs a display clock, which macOS and Windows provide.
+    // The two latency switches share one row: the list is trimmed to the
+    // display, so a row more would push the last one off the bottom.
     if cfg!(any(target_os = "macos", windows)) {
-        rows.push(MenuRow::toggle(
-            "Frame Lock",
-            MenuAction::ToggleFrameLock,
-            s.frame_lock,
-        ));
-        // Beam racing needs the frame lock (it stands by on its own without).
-        rows.push(MenuRow::toggle(
-            "Beam Racing",
-            MenuAction::ToggleBeamRace,
-            s.beam_race,
+        rows.push(MenuRow::submenu(
+            "Low Latency",
+            vec![
+                MenuRow::toggle("Frame Lock", MenuAction::ToggleFrameLock, s.frame_lock),
+                // Beam racing needs the frame lock (it stands by without).
+                MenuRow::toggle("Beam Racing", MenuAction::ToggleBeamRace, s.beam_race),
+            ],
         ));
     }
     rows

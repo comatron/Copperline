@@ -1365,7 +1365,7 @@ captures and the browser frontend are unaffected. Roughly 50 Hz PAL output
 can still show an uneven cadence on fixed 60 Hz or 120 Hz displays: VSync
 does not make those refresh rates match.
 
-`frame_lock` (**Video Settings -> Frame Lock**) reads input and computes each
+`frame_lock` (**Video Settings -> Low Latency -> Frame Lock**) reads input and computes each
 frame as late as the display allows, instead of computing it early and letting
 it wait for a refresh. It makes the display's refresh the frame clock, so it
 engages only where that can be exact: on macOS (fullscreen) or Windows (the
