@@ -910,6 +910,12 @@ video = "PAL"
 # Windows, vsync on, at 100 Hz or more with a matching frame rate (NTSC at 120 Hz, PAL
 # at 100 Hz); the machine then runs at the display's rate (NTSC 0.3 % fast).
 # frame_lock = true
+#
+# beam_race: show each frame in strips as the display scans it, for the
+# lowest input-to-screen delay (default true). Needs the frame lock engaged
+# and the TV overscan; it stands by on its own while an on-screen message,
+# the keyboard panel or the performance overlay is showing.
+# beam_race = true
 # hidpi_texture = true
 
 # [recording] -- animated clip and video recording settings.

@@ -88,7 +88,7 @@ from the real machine.
 
 ## Racing on the shader and bezel path (experimental)
 
-`COPPERLINE_BEAM_RACE=1` turns it on (off by default). With the frame lock
+`[display] beam_race` (default true) turns it on; `COPPERLINE_BEAM_RACE=1` forces it on and `COPPERLINE_BEAM_RACE_OFF=1` forces it off. With the frame lock
 engaged, a frame is emulated in `COPPERLINE_BEAM_STRIPS` strips (default 4,
 2 to 16). For each strip, `src/video/window/beam_race.rs`:
 

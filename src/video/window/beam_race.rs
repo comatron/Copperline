@@ -114,8 +114,11 @@ pub(super) struct BeamRace {
 }
 
 impl BeamRace {
-    pub(super) fn new() -> Self {
-        let enabled = crate::envcfg::flag("COPPERLINE_BEAM_RACE");
+    pub(super) fn new(configured: bool) -> Self {
+        // `[display] beam_race` (default true); `COPPERLINE_BEAM_RACE=1`
+        // forces it on, `COPPERLINE_BEAM_RACE_OFF=1` forces it off.
+        let enabled = (configured || crate::envcfg::flag("COPPERLINE_BEAM_RACE"))
+            && !crate::envcfg::flag("COPPERLINE_BEAM_RACE_OFF");
         let strips = crate::envcfg::var("COPPERLINE_BEAM_STRIPS")
             .and_then(|v| v.trim().parse::<u32>().ok())
             .map_or(DEFAULT_STRIPS, |n| n.clamp(2, 16));

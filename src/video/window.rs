@@ -3628,7 +3628,7 @@ impl App {
             auto_tune: None,
             tuned_lead_ms: None,
             ui_held: false,
-            race: beam_race::BeamRace::new(),
+            race: beam_race::BeamRace::new(machine_config.display.beam_race.unwrap_or(true)),
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
