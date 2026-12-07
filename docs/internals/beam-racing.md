@@ -1,6 +1,6 @@
 # Beam racing: design notes
 
-Status: not built. This page records what the low-latency work has measured,
+Status: groundwork only; nothing is raced yet. This page records what the low-latency work has measured,
 what a beam-racing mode would have to change, and why it is not a blind edit.
 
 ## Where the latency is now
@@ -53,6 +53,22 @@ The pieces that do not exist, and why each is the hard part:
    racing wants a row range.
 5. **A fallback.** A strip that is late must not tear the picture; the mode
    has to fall back to the whole-frame path for that frame and count it.
+
+## What exists now
+
+- `Emulator::step_frame_to_line(line)` steps a frame-aligned machine until
+  the beam reaches `line` of the frame in progress (or the frame ends) and
+  reports whether it ended. Pacing and frame statistics are touched only when
+  the frame ends. The test `a_frame_stepped_in_strips_ends_like_a_whole_frame`
+  requires the same state blob, frame count and time as `step_frame`.
+- `COPPERLINE_BEAM_RACE_PROBE=1` (diagnostic, frame lock engaged, no run-ahead,
+  no debugger stepping) emulates each frame in eight strips and logs next to
+  the frame lock line: `beam race probe: ... emulation would have to start N ms
+  before the scan on average, M ms at worst (whole frames now: K ms)`. It
+  assumes 0.6 ms per strip to paint and upload and a 1.5 ms margin, and places
+  the strips on a roughly estimated first picture line. Presentation is
+  unchanged, so it costs nothing visible. It answers whether a raced frame
+  could start earlier than the whole-frame path does.
 
 ## Order of work
 

@@ -2492,6 +2492,16 @@ struct CrtPresent {
 /// `pixels` returns as `Ok(())` without submitting. An upload made before
 /// the acquire would leave one staged copy of the frame behind for every
 /// frame the window stays hidden.
+/// `COPPERLINE_BEAM_RACE_PROBE=1`: emulate each frame in strips and log how
+/// early emulation would have to start for every strip to be ready before the
+/// display's scan reaches it. Presentation is unchanged. A diagnostic for the
+/// beam-racing work (`docs/internals/beam-racing.md`); not for debugger
+/// stepping or run-ahead.
+fn beam_probe() -> bool {
+    static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PROBE.get_or_init(|| crate::envcfg::flag("COPPERLINE_BEAM_RACE_PROBE"))
+}
+
 fn present_job(
     gpu: &mut Gpu,
     notify: Option<&Window>,
@@ -3270,6 +3280,31 @@ fn free_space_for_new_file(path: &std::path::Path) -> Option<u64> {
 }
 
 impl App {
+    /// One emulated frame in eight strips, noting when each was ready (see
+    /// `beam_probe`). The machine ends the frame exactly as `step_frame` would.
+    fn step_frame_probing_strips(&mut self) -> anyhow::Result<()> {
+        const STRIPS: u32 = 8;
+        let lines = self.emu.bus().agnus.current_frame_lines();
+        // Rough first picture line (PAL / NTSC); only used to place the
+        // strips on the scan, so the probe reads in the right ballpark.
+        let first = if lines >= 300 { 44 } else { 36 };
+        let visible = f64::from((lines - first).max(1));
+        let mut above = 0u32;
+        for n in 1..=STRIPS {
+            let line = lines * n / STRIPS;
+            let ended = self.emu.step_frame_to_line(line)?;
+            let top = (f64::from(above.saturating_sub(first)) / visible).min(1.0);
+            self.frame_lock
+                .schedule
+                .strip_ready(top, crate::timebase::Instant::now());
+            above = line;
+            if ended {
+                return Ok(());
+            }
+        }
+        self.emu.step_frame_to_line(u32::MAX).map(|_| ())
+    }
+
     pub fn new(
         emu: Emulator,
         power_on: bool,
@@ -7383,6 +7418,9 @@ impl ApplicationHandler for App {
                 .log_line(crate::timebase::Instant::now())
             {
                 info!("{line}");
+                if let Some(probe) = self.frame_lock.schedule.probe_line() {
+                    info!("{probe}");
+                }
             }
         } else if self.frame_lock.engaged {
             self.frame_lock.disengage();
@@ -7504,10 +7542,19 @@ impl ApplicationHandler for App {
                         self.emu
                             .route_runahead_audio(frames_done + 1 == total_frames);
                     }
+                    let probing = runahead == 0 && beam_probe() && self.frame_lock.engaged;
                     #[cfg(feature = "control")]
-                    let step = self.control_step_frame();
+                    let step = if probing {
+                        self.step_frame_probing_strips()
+                    } else {
+                        self.control_step_frame()
+                    };
                     #[cfg(not(feature = "control"))]
-                    let step = self.emu.step_frame();
+                    let step = if probing {
+                        self.step_frame_probing_strips()
+                    } else {
+                        self.emu.step_frame()
+                    };
                     if let Err(e) = step {
                         error!("emulator step halted: {e:?}");
                         self.cpu_halted = true;
