@@ -125,6 +125,7 @@ impl App {
             perf_overlay: self.perf_overlay,
             vsync: self.vsync,
             frame_lock: self.frame_lock.enabled,
+            beam_race: self.race.enabled,
             asio_buffer: crate::audio::asio_buffer_frames(),
             asio_rate: crate::audio::asio_sample_rate(),
             auto_tune: self.auto_tune.is_some(),
@@ -356,6 +357,7 @@ impl App {
                 });
             }
             A::ToggleFrameLock => self.toggle_frame_lock(),
+            A::ToggleBeamRace => self.toggle_beam_race(),
             A::ToggleAutoTune => self.toggle_auto_tune(),
             A::StepTvCentre(dh, dv) => self.step_tv_centre(dh, dv),
             A::ResetTvCentre => {
