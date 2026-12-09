@@ -127,6 +127,62 @@ pub fn resolve_bezel_stickers(from_config: Option<PathBuf>) -> Option<PathBuf> {
     }
 }
 
+/// Resolve the scene image for `bezel = "scene"`: the `COPPERLINE_SCENE`
+/// env var overrides the `[display] scene` config for one run; an empty
+/// value clears a scene the config named.
+pub fn resolve_scene(from_config: Option<PathBuf>) -> Option<PathBuf> {
+    match crate::envcfg::var("COPPERLINE_SCENE") {
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(PathBuf::from(v.trim())),
+        None => from_config,
+    }
+}
+
+/// The scene image in force for this run. Set from the configuration
+/// before the window exists, and again when the launcher switches
+/// machine; read by the window when it loads the scene. A process-wide
+/// setting like the other `[display]` knobs the window reads once, so the
+/// window's constructor takes no extra argument for it.
+static SCENE_PATH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+pub fn set_scene_path(path: Option<PathBuf>) {
+    *SCENE_PATH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = path;
+}
+
+/// Resolve the scene backdrop: the `COPPERLINE_SCENE_BACKDROP` env var
+/// overrides `[display] scene_backdrop` for one run; empty clears it.
+pub fn resolve_scene_backdrop(from_config: Option<String>) -> Option<String> {
+    match crate::envcfg::var("COPPERLINE_SCENE_BACKDROP") {
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(v.trim().to_string()),
+        None => from_config,
+    }
+}
+
+static SCENE_BACKDROP: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_scene_backdrop(spec: Option<String>) {
+    *SCENE_BACKDROP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = spec;
+}
+
+pub fn scene_backdrop() -> Option<String> {
+    SCENE_BACKDROP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+pub fn scene_path() -> Option<PathBuf> {
+    SCENE_PATH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
 /// Resolve the performance overlay: the `COPPERLINE_PERF_OVERLAY` env var
 /// (0/false/off/no disables, anything else enables) overrides the
 /// `[display] perf_overlay` config for one run.

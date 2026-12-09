@@ -444,7 +444,7 @@ impl App {
         if running {
             // One line a second in the log, so a run can be read afterwards.
             self.perf.log_samples = self.perf.log_samples.wrapping_add(1);
-            if self.perf.log_samples % 2 == 0 {
+            if self.perf.log_samples.is_multiple_of(2) {
                 log::info!(
                     "latency: {} | vsync {} runahead {} asio {}f/{}Hz lead {}ms | lock {}",
                     lines.join(", "),
@@ -498,6 +498,45 @@ impl App {
                     Err(msg.lines().next().unwrap_or_default().to_string())
                 }
             },
+        }
+    }
+
+    /// Load the configured scene image into the scene pass, or clear it
+    /// when none is configured. Reports like [`Self::reload_bezel_stickers`]:
+    /// the full message to the log, a one-line summary for the caller. A
+    /// failure leaves no scene, so the picture falls back to a plain
+    /// window rather than a stale artwork.
+    pub(super) fn reload_scene(&mut self) -> Result<(), String> {
+        let path = crate::config::scene_path();
+        let backdrop = crate::config::scene_backdrop();
+        let Some(gpu) = self.render.as_mut().and_then(Render::gpu_mut) else {
+            return Ok(());
+        };
+        let mut problems = Vec::new();
+        match path {
+            None => gpu.scene_pass.set_scene(None),
+            Some(file) => match scene::load(&file) {
+                Ok(loaded) => gpu.scene_pass.set_scene(Some(loaded)),
+                Err(msg) => {
+                    gpu.scene_pass.set_scene(None);
+                    error!("[display] scene: {msg}");
+                    problems.push(msg.lines().next().unwrap_or_default().to_string());
+                }
+            },
+        }
+        // The backdrop is its own failure: a scene still draws without one.
+        match backdrop.as_deref().map(backdrop::source_for).transpose() {
+            Ok(source) => gpu.scene_pass.set_backdrop(source),
+            Err(msg) => {
+                gpu.scene_pass.set_backdrop(None);
+                error!("[display] scene_backdrop: {msg}");
+                problems.push(msg.lines().next().unwrap_or_default().to_string());
+            }
+        }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems.join("; "))
         }
     }
 

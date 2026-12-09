@@ -1610,6 +1610,8 @@ fn run(args: Vec<String>, desktop: bool, error_dialog: &mut bool) -> Result<()> 
             path,
         })
         .collect();
+    config::set_scene_path(config::resolve_scene(cfg.scene.clone()));
+    config::set_scene_backdrop(config::resolve_scene_backdrop(cfg.scene_backdrop.clone()));
     let mut app = App::new(
         emu,
         cfg.emulation.power_on,

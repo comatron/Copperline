@@ -428,6 +428,8 @@ impl MachineSetup {
             shader_strength: cfg.shader_strength,
             bezel: cfg.bezel,
             bezel_stickers: cfg.bezel_stickers.clone(),
+            scene: cfg.scene.clone(),
+            scene_backdrop: cfg.scene_backdrop.clone(),
             perf_overlay: cfg.perf_overlay,
             vsync: cfg.vsync,
             mt32_control_rom: cfg.serial.mt32_control_rom.clone(),
@@ -1044,6 +1046,12 @@ impl MachineSetup {
         }
         if self.bezel_stickers != base.bezel_stickers {
             raw.display.bezel_stickers = self.bezel_stickers.as_deref().map(path_string);
+        }
+        if self.scene != base.scene {
+            raw.display.scene = self.scene.as_deref().map(path_string);
+        }
+        if self.scene_backdrop != base.scene_backdrop {
+            raw.display.scene_backdrop = self.scene_backdrop.clone();
         }
         if self.perf_overlay != base.perf_overlay {
             raw.display.perf_overlay = Some(self.perf_overlay);

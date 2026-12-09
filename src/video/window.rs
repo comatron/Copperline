@@ -2314,6 +2314,10 @@ struct Gpu {
     /// Built with the window whatever the setting, like the passes above;
     /// it draws nothing until a sheet is loaded into it.
     sticker_pass: stickers::StickerPass,
+    /// The scene bezel's image layer ([`scene`]). Built with the window
+    /// whatever the setting; it draws only for `bezel = "scene"` with a
+    /// scene loaded.
+    scene_pass: scene::ScenePass,
     /// egui's paint over the passes: the configuration screen, the menu
     /// and the status bar (see [`egui_paint`]).
     egui: egui_paint::EguiPaint,
@@ -2520,6 +2524,7 @@ fn present_job(
         crt_shader,
         bezel_shader,
         sticker_pass,
+        scene_pass,
         egui,
     } = gpu;
     // Its texture updates wait here until a frame is drawn: a present the
@@ -2590,7 +2595,45 @@ fn present_job(
                         );
                     }
                     PresentPass::Crt(crt) => {
-                        if crt.bezel_active {
+                        // A scene owns the whole surface: clear it, put the
+                        // picture (through the CRT pass, or untouched) into
+                        // the artwork's hole, then lay the artwork over it.
+                        // With no scene loaded it falls through to the plain
+                        // picture below, as an unreadable file should.
+                        let scene = (crt.bezel_active && crt.style == BezelStyle::Scene)
+                            .then(|| scene_pass.layout(job.surface))
+                            .flatten();
+                        if let Some(scene) = scene {
+                            scene_pass.prepare(&ctx.device, &ctx.queue);
+                            scene_pass.clear(encoder, target);
+                            scene_pass.draw_backdrop(
+                                &ctx.device,
+                                &ctx.queue,
+                                encoder,
+                                target,
+                                job.surface,
+                            );
+                            let mut uniforms = crt.uniforms.with_viewport(scene.hole);
+                            let kind = if crt.crt_active {
+                                crt.kind
+                            } else {
+                                // The scanline preset at strength 0 is a plain
+                                // resample: the picture, no effect.
+                                uniforms.params[0] = 0.0;
+                                crate::config::ShaderKind::Scanlines
+                            };
+                            crt_shader.render(
+                                &ctx.device,
+                                &ctx.queue,
+                                &ctx.texture,
+                                encoder,
+                                target,
+                                scene.hole,
+                                kind,
+                                uniforms,
+                            );
+                            scene_pass.draw(encoder, target, scene.fit);
+                        } else if crt.bezel_active && crt.style != BezelStyle::Scene {
                             let opening = bezel::opening_rect(crt.style, crt.viewport);
                             if crt.crt_active {
                                 crt_shader.render(
@@ -5523,6 +5566,7 @@ impl ApplicationHandler for App {
         let bezel_shader = bezel::BezelShader::new(pixels.device(), pixels.render_texture_format());
         let sticker_pass =
             stickers::StickerPass::new(pixels.device(), pixels.render_texture_format());
+        let scene_pass = scene::ScenePass::new(pixels.device(), pixels.render_texture_format());
         // A user shader can only be compiled once the device exists (too
         // early for `reload_custom_shader`, which needs the built `Render`).
         // A bad one drops back to no shader rather than failing the session:
@@ -5562,6 +5606,7 @@ impl ApplicationHandler for App {
                 crt_shader,
                 bezel_shader,
                 sticker_pass,
+                scene_pass,
             })),
             present_worker,
             texture_scale,
@@ -5581,6 +5626,11 @@ impl ApplicationHandler for App {
         // it loads here too; a bad folder falls back to no stickers.
         if let Err(msg) = self.reload_bezel_stickers() {
             self.show_osd(format!("Bezel stickers: off ({msg})"));
+        }
+        // Same for the scene image: the pass is in `Render`, the PNG is
+        // decoded here, and a bad file falls back to no scene.
+        if let Err(msg) = self.reload_scene() {
+            self.show_osd(format!("Scene: off ({msg})"));
         }
         // Fullscreen and a custom shader that failed to build settle only
         // once the window exists; neither is a menu choice to write through.
@@ -9220,6 +9270,7 @@ mod app_auto_tune;
 mod app_panels;
 mod app_session;
 mod auto_tune;
+mod backdrop;
 mod bezel;
 mod card_monitors;
 mod console;
@@ -9247,6 +9298,7 @@ mod monitors;
 #[cfg(feature = "mt32")]
 mod mt32panel;
 mod native_dialog;
+mod scene;
 pub use monitors::print_monitors;
 mod output_capture;
 mod present;

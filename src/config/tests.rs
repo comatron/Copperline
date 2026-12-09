@@ -1674,6 +1674,7 @@ fn display_bezel_names_a_style_and_defaults_to_off() -> Result<()> {
     for (written, want) in [
         ("\"1084\"", BezelStyle::Model1084),
         ("\"classic\"", BezelStyle::Classic),
+        ("\"scene\"", BezelStyle::Scene),
         ("\"off\"", BezelStyle::None),
         // The boolean from when there was only one frame to turn on.
         ("true", BezelStyle::Model1084),
@@ -1686,7 +1687,22 @@ fn display_bezel_names_a_style_and_defaults_to_off() -> Result<()> {
     for style in BezelStyle::MENU_ORDER {
         assert_eq!(parse_bezel(style.label())?, style);
     }
+    // The scene is config-only (no picker offers it), but still round-trips.
+    assert_eq!(parse_bezel(BezelStyle::Scene.label())?, BezelStyle::Scene);
+    assert!(BezelStyle::Scene.is_on());
+    assert!(!BezelStyle::MENU_ORDER.contains(&BezelStyle::Scene));
     assert!(parse_config("[display]\nbezel = \"1084s\"\n").is_err());
+    Ok(())
+}
+
+#[test]
+fn display_scene_names_an_image_and_defaults_to_none() -> Result<()> {
+    assert_eq!(parse_config("")?.scene, None);
+    let cfg = parse_config("[display]\nbezel = \"scene\"\nscene = \"rooms/a500.png\"\n")?;
+    assert_eq!(cfg.bezel, BezelStyle::Scene);
+    assert_eq!(cfg.scene.as_deref(), Some(Path::new("rooms/a500.png")));
+    // Written but empty means none, not a file called "".
+    assert_eq!(parse_config("[display]\nscene = \"  \"\n")?.scene, None);
     Ok(())
 }
 

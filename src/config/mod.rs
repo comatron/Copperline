@@ -419,6 +419,14 @@ pub struct Config {
     /// places each one, and without it they line up along the cabinet's
     /// top band. Drawn only while a bezel is; never in captures.
     pub bezel_stickers: Option<PathBuf>,
+    /// The scene image for `bezel = "scene"` (`[display] scene`): one PNG,
+    /// drawn over the whole window, whose fully transparent hole is where
+    /// the picture shows. Ignored for every other bezel.
+    pub scene: Option<PathBuf>,
+    /// The animated backdrop shown wherever a scene is transparent
+    /// (`[display] scene_backdrop`): `"bokeh"`, `"aurora"` or the path of a
+    /// WGSL shader. Ignored without a scene.
+    pub scene_backdrop: Option<String>,
     /// Show the performance overlay at start (`[display] perf_overlay`, or
     /// `--perf-overlay`): a live emulation-performance readout in the
     /// top-right of the display. The `Cmd+P` / `Alt+P` toggle flips it live
@@ -767,6 +775,10 @@ pub enum BezelStyle {
     Model1084,
     /// The plain rounded frame Copperline drew before the 1084 arrived.
     Classic,
+    /// A whole scene from one PNG with a transparent hole where the
+    /// picture shows (`[display] scene`): a monitor on a desk, a room.
+    /// Config only -- it needs the image, so no picker offers it.
+    Scene,
 }
 
 impl BezelStyle {
@@ -780,6 +792,7 @@ impl BezelStyle {
             BezelStyle::None => "off",
             BezelStyle::Model1084 => "1084",
             BezelStyle::Classic => "classic",
+            BezelStyle::Scene => "scene",
         }
     }
 
@@ -790,6 +803,7 @@ impl BezelStyle {
             BezelStyle::None => "Disabled",
             BezelStyle::Model1084 => "1084",
             BezelStyle::Classic => "Classic",
+            BezelStyle::Scene => "Scene",
         }
     }
 
@@ -3103,6 +3117,8 @@ impl Default for Config {
             shader_strength: 1.0,
             bezel: BezelStyle::None,
             bezel_stickers: None,
+            scene: None,
+            scene_backdrop: None,
             perf_overlay: false,
             vsync: true,
             frame_lock: true,

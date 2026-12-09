@@ -57,10 +57,10 @@ const DEFAULT_WIDTH_FRAC: f32 = 0.08;
 const AUTO_TILT: [f32; 4] = [-3.0, 2.2, -1.6, 2.8];
 
 /// A decoded RGBA image.
-struct Rgba {
-    w: u32,
-    h: u32,
-    px: Vec<u8>,
+pub(super) struct Rgba {
+    pub(super) w: u32,
+    pub(super) h: u32,
+    pub(super) px: Vec<u8>,
 }
 
 /// One sticker of a loaded sheet: where its texels sit in the atlas, its
@@ -233,7 +233,7 @@ fn scan_folder(dir: &Path) -> Result<Vec<String>, String> {
 /// Decode one PNG to straight RGBA8. `EXPAND | STRIP_16` normalises
 /// palette, sub-byte greyscale and 16-bit sources, so anything a paint
 /// program saves is taken.
-fn decode_png(path: &Path) -> Result<Rgba, String> {
+pub(super) fn decode_png(path: &Path) -> Result<Rgba, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);

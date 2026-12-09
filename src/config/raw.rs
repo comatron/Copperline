@@ -532,6 +532,14 @@ pub(crate) struct RawDisplay {
     /// none. An optional `stickers.toml` inside places them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bezel_stickers: Option<String>,
+    /// PNG for `bezel = "scene"`: drawn over the whole window, with a
+    /// transparent hole where the picture shows. Unset or empty: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) scene: Option<String>,
+    /// Animated backdrop behind a scene: "bokeh", "aurora" or the path of
+    /// a .wgsl shader. Unset or empty: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) scene_backdrop: Option<String>,
     /// Performance overlay in the top-right of the display (default false).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) perf_overlay: Option<bool>,

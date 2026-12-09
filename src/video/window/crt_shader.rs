@@ -743,6 +743,21 @@ mod tests {
         }
     }
 
+    /// The Lottes port shipped in `assets/shaders` is meant to be loaded
+    /// as a custom shader, so it must stay valid and keep the contract.
+    #[test]
+    fn the_shipped_lottes_shader_validates_and_keeps_the_contract() {
+        let src = include_str!("../../../assets/shaders/crt-lottes.wgsl");
+        if let Err(e) = validate_wgsl_source(src) {
+            panic!("assets/shaders/crt-lottes.wgsl failed validation:\n{e}");
+        }
+        assert_eq!(
+            contract_block(src, "crt-lottes"),
+            contract_block(CRT_WGSL, "crt"),
+            "crt-lottes.wgsl's contract block drifted from the presets'"
+        );
+    }
+
     /// The contract prologue is triplicated across the three preset files
     /// (each is a standalone example of what a user shader must declare),
     /// so nothing but this keeps the copies in step.

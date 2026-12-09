@@ -1854,6 +1854,11 @@ impl App {
         self.bezel_stickers_path =
             crate::config::resolve_bezel_stickers(cfg.bezel_stickers.clone());
         let sticker_error = self.reload_bezel_stickers().err();
+        crate::config::set_scene_path(crate::config::resolve_scene(cfg.scene.clone()));
+        crate::config::set_scene_backdrop(crate::config::resolve_scene_backdrop(
+            cfg.scene_backdrop.clone(),
+        ));
+        let scene_error = self.reload_scene().err();
         self.perf_overlay = crate::config::resolve_perf_overlay(cfg.perf_overlay);
         self.set_frame_lock(cfg.frame_lock);
         self.drop_auto_tune();
@@ -1926,6 +1931,9 @@ impl App {
         }
         if let Some(msg) = sticker_error {
             notes.push(format!("stickers: off, {msg}"));
+        }
+        if let Some(msg) = scene_error {
+            notes.push(format!("scene: off, {msg}"));
         }
         self.show_osd(if notes.is_empty() {
             "Machine started".to_string()

@@ -44,7 +44,9 @@ const CLASSIC_WGSL: &str = include_str!("shaders/bezel_classic.wgsl");
 /// style's source rather than widening every caller's return type.
 fn source(style: BezelStyle) -> &'static str {
     match style {
-        BezelStyle::Model1084 | BezelStyle::None => M1084_WGSL,
+        // Scene draws through `scene.rs`, never this pass; the 1084 source
+        // is only here to keep the match total.
+        BezelStyle::Model1084 | BezelStyle::None | BezelStyle::Scene => M1084_WGSL,
         BezelStyle::Classic => CLASSIC_WGSL,
     }
 }
@@ -85,7 +87,7 @@ pub(super) fn corner_inset(
     texture_scale: usize,
 ) -> usize {
     let aperture = match style {
-        BezelStyle::None => 0.0,
+        BezelStyle::None | BezelStyle::Scene => 0.0,
         BezelStyle::Model1084 => APERTURE_RADIUS_1084,
         BezelStyle::Classic => APERTURE_RADIUS_CLASSIC,
     };
@@ -232,6 +234,9 @@ pub(super) fn opening_rect(
             let oh = h * CLASSIC_OPENING_SCALE;
             (x + (w - ow) * 0.5, y + (h - oh) * CLASSIC_TOP_SHARE, ow, oh)
         }
+        // A scene places its own picture from the artwork's hole
+        // (`scene::layout_for`); the rect here is never drawn into.
+        BezelStyle::Scene => (x, y, w, h),
         BezelStyle::Model1084 | BezelStyle::None => {
             let oh = h / (1.0 + FRAME_TOP + FRAME_WELL_BOTTOM + FRAME_CHIN);
             let ow = oh * (w / h.max(1.0));

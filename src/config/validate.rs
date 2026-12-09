@@ -484,6 +484,16 @@ impl TryFrom<RawConfig> for Config {
             Some("") => None,
             Some(p) => Some(PathBuf::from(p)),
         };
+        let scene = match raw.display.scene.as_deref().map(str::trim) {
+            None => defaults.scene.clone(),
+            Some("") => None,
+            Some(p) => Some(PathBuf::from(p)),
+        };
+        let scene_backdrop = match raw.display.scene_backdrop.as_deref().map(str::trim) {
+            None => defaults.scene_backdrop.clone(),
+            Some("") => None,
+            Some(s) => Some(s.to_string()),
+        };
         let perf_overlay = raw.display.perf_overlay.unwrap_or(defaults.perf_overlay);
         let vsync = raw.display.vsync.unwrap_or(defaults.vsync);
         let frame_lock = raw.display.frame_lock.unwrap_or(defaults.frame_lock);
@@ -1721,6 +1731,8 @@ impl TryFrom<RawConfig> for Config {
             shader_strength,
             bezel,
             bezel_stickers,
+            scene,
+            scene_backdrop,
             perf_overlay,
             vsync,
             frame_lock,
@@ -1954,8 +1966,9 @@ pub(crate) fn parse_bezel(s: &str) -> Result<BezelStyle> {
         "none" | "off" => Ok(BezelStyle::None),
         "1084" => Ok(BezelStyle::Model1084),
         "classic" => Ok(BezelStyle::Classic),
+        "scene" => Ok(BezelStyle::Scene),
         other => Err(anyhow!(
-            "[display] bezel must be \"off\", \"1084\" or \"classic\", got {other:?}"
+            "[display] bezel must be \"off\", \"1084\", \"classic\" or \"scene\", got {other:?}"
         )),
     }
 }

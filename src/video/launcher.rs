@@ -959,6 +959,13 @@ pub struct MachineSetup {
     /// shader, there is no file browser -- but it is carried so a
     /// configured folder survives the launcher's config round-trip.
     bezel_stickers: Option<PathBuf>,
+    /// Scene image for `bezel = "scene"` ([display] scene). Carried like
+    /// the stickers folder, so it survives the launcher's config
+    /// round-trip; no row edits it.
+    scene: Option<PathBuf>,
+    /// Backdrop behind a scene ([display] scene_backdrop), carried the
+    /// same way.
+    scene_backdrop: Option<String>,
     /// Performance overlay in the top-right ([display] perf_overlay).
     perf_overlay: bool,
     /// Synchronise desktop presentation to vblank ([display] vsync).

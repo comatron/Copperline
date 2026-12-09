@@ -1329,7 +1329,8 @@ deinterlace = true    # motion-adaptive interlace weaving (default true)
 phosphor = 0.0        # CRT persistence fraction, 0.0 (off) to 0.95
 shader = "none"       # "none" (default), "scanlines", "mask", "crt", or a .wgsl file
 shader_strength = 1.0 # how strongly the shader is mixed in, 0.0-1.0
-bezel = "off"         # monitor front: "off" (default), "1084", or "classic"
+bezel = "off"         # monitor front: "off" (default), "1084", "classic", or "scene"
+# scene = "rooms/a500.png"     # image for bezel = "scene" (default: none)
 # bezel_stickers = "stickers"  # folder of PNG stickers for the bezel (default: none)
 perf_overlay = false  # show the performance overlay at start (default false)
 tint = "none"         # "none" (default), "bw", "green", "amber", or "sepia"
@@ -1700,6 +1701,36 @@ It is skipped while a menu or overlay panel is open
 and for RTG scanout frames. Unlike the shader it does stay on for
 programmable multisync scans -- a frame has no line structure to get wrong.
 
+`bezel = "scene"` replaces the drawn front with a whole picture: a monitor
+on a desk, a room, an Amiga with its drives. `scene` names one PNG, which is
+drawn over the entire window (letterboxed to its own aspect, 8192 pixels on
+a side at most) and whose fully transparent hole is where the emulated
+picture shows. The hole is found from the image's alpha channel, so an
+artwork needs no coordinates: the bounding box of the see-through area
+becomes the screen, and the picture is stretched to it, so draw the hole
+the shape of the picture (4:3 for an Amiga on a PAL monitor). The image
+goes over the picture, so the artwork's own bezel, glass and lighting land
+on top. The CRT shader, if one is on, draws the picture into the hole.
+
+The scene is config-only: no menu picks it, `COPPERLINE_SCENE` (a file
+path, or empty for none) overrides `scene` for a single run, and
+Cmd+M / Alt+M turns it off and back on like any front. It hides the status
+bar and is skipped while a menu or panel is open, like the other fronts.
+A file that fails to load (missing, not a PNG, or no transparent hole)
+reports on the on-screen display and the picture falls back to a plain
+window. Like the other presentation passes it never reaches screenshots
+taken by schedule, frame dumps or recordings.
+
+`scene_backdrop` (`"bokeh"`, `"aurora"` or the path of a `.wgsl` file) puts a
+slow, cheap animated light behind a `bezel = "scene"` image, visible wherever
+the PNG is transparent. It renders into a small offscreen texture at most 30
+times a second, however often the window is presented, so it does not add
+per-strip cost under beam racing beyond one textured quad. A custom shader
+needs a `vs_main` drawing a fullscreen triangle and an `fs_main`, with
+`@group(0) @binding(0) var<uniform> u: vec4<f32>` (x time in seconds, y
+aspect, zw size); output is linear. `COPPERLINE_SCENE_BACKDROP` overrides it
+for one run.
+
 `bezel_stickers` names a folder of PNG images to draw onto the bezel as
 die-cut stickers, the way owners dress a real monitor with community and
 maker logos. Unset (the default) draws none. Every `*.png` in the folder
@@ -1952,6 +1983,23 @@ Notes:
 - Making strength `0.0` a visual no-op is a convention, not something the
   loader enforces, but the *Shader strength* control and
   `COPPERLINE_SHADER_STRENGTH` are only useful if you honour it.
+
+A ready-made one ships in the source tree as
+`assets/shaders/crt-lottes.wgsl`: a port of Timothy Lottes' public-domain
+"CRTS" scaler (Shadertoy "FixingPixelArtFast"), with scanlines locked to
+the emulated line count, a Gaussian horizontal blur, a phosphor mask whose
+pitch grows with the window, a gentle tube warp and a tone curve that keeps
+the picture's brightness. Point `shader` at it:
+
+```toml
+[display]
+shader = "assets/shaders/crt-lottes.wgsl"
+```
+
+Its look is a handful of constants at the top of the file (`WARP`, `THIN`,
+`BLUR`, `MASK_DARK`, `MASK_KIND`); edit one and choose **Custom** again to
+see it live. `shader_strength` fades the whole effect, and 0.0 leaves the
+picture untouched.
 
 The file is read and checked when the window is created, when the launcher
 starts a machine, and every time *Video Settings -> CRT Shader -> Custom* is

@@ -829,9 +829,14 @@ video = "PAL"
 # 1.0, the preset's full effect); 0.0 leaves the picture visually untouched.
 # bezel: frame the picture with a monitor front: "off" (default), "1084"
 # (the monitor the Amiga shipped with) or "classic" (the plainer frame
-# Copperline drew first). Cmd/Alt+M turns the chosen one off and back on.
+# Copperline drew first), or "scene" (a whole picture around the screen from
+# the PNG named by `scene`, config only). Cmd/Alt+M turns the chosen one
+# off and back on.
 # Composes with any shader setting, and like it is a window-display effect
 # included in interactive screenshots; scheduled captures omit it.
+# scene: for bezel = "scene", one PNG drawn over the whole window (unset by
+# default: none). Its fully transparent hole is where the picture shows; the
+# hole is found from the alpha channel (see the configuration guide).
 # bezel_stickers: folder of PNG stickers drawn onto the bezel, the way
 # owners dress a real monitor (unset by default: none). Every *.png in
 # the folder becomes a die-cut decal; without further instruction they
@@ -891,6 +896,11 @@ video = "PAL"
 # shader = "none"
 # shader_strength = 1.0
 # bezel = "off"
+# scene = "/data/amiga/rooms/a500.png"
+# scene_backdrop: an animated, cheap light shader behind the scene's
+# transparent areas (drawn at <=30 fps into a small texture): "bokeh",
+# "aurora" or the path of your own .wgsl file. Needs a scene.
+# scene_backdrop = "bokeh"
 # bezel_stickers = "/data/amiga/stickers"
 # perf_overlay = false
 # tint = "none"
