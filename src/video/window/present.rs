@@ -883,13 +883,30 @@ pub(super) fn main_present_layout(
         return debug_present_layout(viewport, integer_scaling_requested(), src, rtg);
     }
     let surface = (r.surface_size.0.max(1), r.surface_size.1.max(1));
-    surface_present_layout(
+    let mut layout = surface_present_layout(
         surface,
         r.window.scale_factor(),
         integer_scaling_requested(),
         src,
         rtg,
-    )
+    );
+    // A scene fills the window above the panels, so the panel band goes to
+    // the bottom edge of the window instead of under the 4:3 picture.
+    if SCENE_CHROME_BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(c) = layout.chrome_dst.as_mut() {
+            c.1 = surface.1.saturating_sub(c.3);
+        }
+    }
+    layout
+}
+
+/// Set while a scene is drawn: the panel band sits on the window's bottom
+/// edge (see [`main_present_layout`]).
+static SCENE_CHROME_BOTTOM: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn set_scene_chrome_bottom(on: bool) {
+    SCENE_CHROME_BOTTOM.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Main-window layout without a host window, shared by rendering and input

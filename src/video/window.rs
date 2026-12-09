@@ -5742,22 +5742,27 @@ impl ApplicationHandler for App {
                 {
                     return;
                 }
-                // With a scene library configured, plain Q/W step through its
-                // monitors and A/S through its whole-window themes. These keys
-                // are then not the Amiga's: take the line out of the config to
-                // type with them again.
+                // With a scene library configured, the host modifier (Alt, Cmd
+                // on macOS) with Left/Right steps through its monitors and
+                // with Up/Down through its whole-window themes. The Amiga
+                // never sees these chords.
                 if matches!(
                     code,
-                    KeyCode::KeyQ | KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS
-                ) && self.modifiers == ModifiersState::empty()
+                    KeyCode::ArrowLeft
+                        | KeyCode::ArrowRight
+                        | KeyCode::ArrowUp
+                        | KeyCode::ArrowDown
+                ) && host_shortcut_modifier_pressed(self.modifiers)
+                    && !self.modifiers.shift_key()
+                    && !self.modifiers.control_key()
                     && crate::config::scene_library().is_some()
                     && !self.modal_ui_active()
                 {
                     if state == ElementState::Pressed && !repeat {
                         let (kind, step) = match code {
-                            KeyCode::KeyQ => (scene::SceneKind::Device, -1),
-                            KeyCode::KeyW => (scene::SceneKind::Device, 1),
-                            KeyCode::KeyA => (scene::SceneKind::Theme, -1),
+                            KeyCode::ArrowLeft => (scene::SceneKind::Device, -1),
+                            KeyCode::ArrowRight => (scene::SceneKind::Device, 1),
+                            KeyCode::ArrowUp => (scene::SceneKind::Theme, -1),
                             _ => (scene::SceneKind::Theme, 1),
                         };
                         self.cycle_scene(kind, step);
@@ -6610,6 +6615,11 @@ impl ApplicationHandler for App {
                     // sample.
                     let bezel_active =
                         self.bezel.is_on() && !self.ui.active() && self.rtg_present_dims.is_none();
+                    set_scene_chrome_bottom(
+                        bezel_active
+                            && self.bezel == BezelStyle::Scene
+                            && crate::config::scene_path().is_some(),
+                    );
                     let texture_scale = r.texture_scale;
                     let surface_size = r.surface_size;
                     // Inspector painting and output capture reclaim the GPU locally.

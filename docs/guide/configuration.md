@@ -1724,18 +1724,19 @@ taken by schedule, frame dumps or recordings.
 `scene_library` names a folder of scene artwork to browse. Copperline looks
 below it for folders called `devices` (bare monitors: each `device.png`) and
 `scenes` or `themes` (whole-window scenes: each `overlay_flat_day.png`),
-the layout of TheNamec's packs. While `scene_library` is set, plain **Q** and
-**W** step back and forward through the monitors, **A** and **S** through the
-whole-window themes, and the bezel switches to the scene on the first
-press; the name and position show on the screen. These four keys then no
-longer reach the Amiga, so take the line out to type with them again.
+the layout of TheNamec's packs. While `scene_library` is set, **Alt+Left** and **Alt+Right** (Cmd on macOS)
+step back and forward through the monitors, **Alt+Up** and **Alt+Down**
+through the whole-window themes, and the bezel switches to the scene on the
+first press; the name and position show on the screen. The Amiga never sees
+these chords. A `devices` or `scenes` folder may simply hold the PNG files
+side by side; the file names are what is shown.
 
 A *monitor* has no see-through screen, only an opaque placeholder where the
 tube is. Copperline finds that flat-coloured area, cuts it out, fits the
 picture into it at 4:3 and puts the monitor on the animated backdrop
 (`scene_backdrop`). A *theme* fills the window by itself, shows no backdrop
-and is not drawn on one. The scene covers the display area only, so the
-status bar and the on-screen keyboard stay visible under it.
+and is not drawn on one. The scene covers the window above the panel band; the status bar and the
+on-screen keyboard sit centred on the bottom edge of the window.
 
 Both settings are also in the menus: the launcher's Video tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
 

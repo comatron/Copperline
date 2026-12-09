@@ -898,9 +898,9 @@ video = "PAL"
 # bezel = "off"
 # scene = "/data/amiga/rooms/a500.png"
 # scene_library: folder of scene artwork (TheNamec's pack layout: `devices`
-# and `scenes`/`themes` folders). While set, plain Q/W step through its
-# monitors and A/S through its whole-window themes (those keys then do not
-# reach the Amiga).
+# and `scenes`/`themes` folders). While set, Alt+Left/Right (Cmd on
+# macOS) step through its monitors and Alt+Up/Down through its
+# whole-window themes; the Amiga never sees those chords.
 # scene_library = "/data/amiga/scenes"
 # scene_backdrop: an animated, cheap light shader behind the scene's
 # transparent areas (drawn at <=30 fps into a small texture): "bokeh",

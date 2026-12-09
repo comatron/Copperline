@@ -425,7 +425,7 @@ pub struct Config {
     pub scene: Option<PathBuf>,
     /// Folder of scene artwork (`[display] scene_library`), searched for
     /// monitors (`devices`) and whole-window themes (`scenes` / `themes`)
-    /// that Alt+Q/W and Alt+A/S step through.
+    /// that Alt+Left/Right and Alt+Up/Down step through.
     pub scene_library: Option<PathBuf>,
     /// The animated backdrop shown wherever a scene is transparent
     /// (`[display] scene_backdrop`): `"bokeh"`, `"aurora"` or the path of a
