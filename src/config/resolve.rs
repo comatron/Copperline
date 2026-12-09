@@ -163,7 +163,41 @@ pub fn resolve_scene_backdrop(from_config: Option<String>) -> Option<String> {
 
 static SCENE_BACKDROP: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// The last backdrop that was set: what the menus offer to switch back on
+/// after it has been turned off.
+static SCENE_BACKDROP_OFFER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn scene_backdrop_offer() -> Option<String> {
+    SCENE_BACKDROP_OFFER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// A short name for a backdrop spec: the file name of a shader without its
+/// extension and a leading `backdrop-`/`backdrop_`, first letter capital.
+pub fn scene_backdrop_label(spec: &str) -> String {
+    let stem = std::path::Path::new(spec)
+        .file_stem()
+        .map_or_else(|| spec.to_string(), |s| s.to_string_lossy().into_owned());
+    let lower = stem.to_lowercase();
+    let short = lower
+        .strip_prefix("backdrop-")
+        .or_else(|| lower.strip_prefix("backdrop_"))
+        .unwrap_or(&lower);
+    let mut chars = short.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+        .unwrap_or_default()
+}
+
 pub fn set_scene_backdrop(spec: Option<String>) {
+    if spec.is_some() {
+        *SCENE_BACKDROP_OFFER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = spec.clone();
+    }
     *SCENE_BACKDROP
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = spec;

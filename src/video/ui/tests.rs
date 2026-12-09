@@ -3955,6 +3955,7 @@ fn panels_render_into_their_rects() {
         custom_shader_available: false,
         scene_available: false,
         scene_backdrop: None,
+        scene_backdrop_offer: None,
         tint: crate::config::Tint::None,
         menu_scale: crate::config::MenuScale::Normal,
         floppy_speed: 100,

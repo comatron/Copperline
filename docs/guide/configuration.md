@@ -1739,7 +1739,7 @@ status bar and the on-screen keyboard stay visible under it.
 
 Both settings are also in the menus: the launcher's Video tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
 
-`scene_backdrop` (`"bokeh"`, `"aurora"` or the path of a `.wgsl` file) puts a
+`scene_backdrop` (the path of a `.wgsl` file) puts a
 slow, cheap animated light behind a `bezel = "scene"` image, visible wherever
 the PNG is transparent. It renders into a small offscreen texture at most 30
 times a second, however often the window is presented, so it does not add

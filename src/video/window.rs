@@ -2488,6 +2488,9 @@ struct CrtPresent {
     bezel_active: bool,
     uniforms: crt_shader::CrtUniforms,
     viewport: (f32, f32, f32, f32),
+    /// The surface above the panel band: what a scene fills, whatever
+    /// shape the emulated picture's own letterbox has.
+    scene_rect: (f32, f32, f32, f32),
 }
 
 /// Draw one frame through the GPU passes and present it. The present
@@ -2606,17 +2609,17 @@ fn present_job(
                         // With no scene loaded it falls through to the plain
                         // picture below, as an unreadable file should.
                         let scene = (crt.bezel_active && crt.style == BezelStyle::Scene)
-                            .then(|| scene_pass.layout(crt.viewport))
+                            .then(|| scene_pass.layout(crt.scene_rect))
                             .flatten();
                         if let Some(scene) = scene {
                             scene_pass.prepare(&ctx.device, &ctx.queue);
-                            scene_pass.fill_black(encoder, target, crt.viewport);
+                            scene_pass.fill_black(encoder, target, crt.scene_rect);
                             scene_pass.draw_backdrop(
                                 &ctx.device,
                                 &ctx.queue,
                                 encoder,
                                 target,
-                                crt.viewport,
+                                crt.scene_rect,
                             );
                             let mut uniforms = crt.uniforms.with_viewport(scene.hole);
                             let kind = if crt.crt_active {
@@ -7053,6 +7056,12 @@ impl ApplicationHandler for App {
                                 bezel_active,
                                 uniforms,
                                 viewport,
+                                scene_rect: (
+                                    0.0,
+                                    0.0,
+                                    r.surface_size.0 as f32,
+                                    layout.chrome_dst.map_or(r.surface_size.1, |c| c.1) as f32,
+                                ),
                             })
                         } else {
                             PresentPass::Plain

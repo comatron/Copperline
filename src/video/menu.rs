@@ -56,7 +56,7 @@ pub enum MenuAction {
     PickScene,
     /// The animated backdrop behind a scene: `None` off, else a built-in
     /// name ("bokeh", "aurora").
-    SetSceneBackdrop(Option<&'static str>),
+    SetSceneBackdrop(bool),
     /// Nudge the TV-presentation centring one lo-res pixel/scan line:
     /// `(dh, dv)`, a monitor's H-CENTER/V-CENTER knobs.
     StepTvCentre(i32, i32),
@@ -578,6 +578,8 @@ pub struct MenuState<'a> {
     pub scene_available: bool,
     /// The scene backdrop in force (a built-in name or a shader path).
     pub scene_backdrop: Option<&'a str>,
+    /// The backdrop the menu can switch on: the shader that was set last.
+    pub scene_backdrop_offer: Option<&'a str>,
     pub tint: Tint,
     /// How large the menu itself is drawn.
     pub menu_scale: MenuScale,
@@ -890,24 +892,19 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
     // The scene's own settings sit with the bezel styles: a picture to
     // choose and the light behind it.
     rows.push(MenuRow::action("Scene Image...", MenuAction::PickScene));
-    let backdrops: [(&str, Option<&'static str>); 3] = [
-        ("Off", None),
-        ("Bokeh", Some("bokeh")),
-        ("Aurora", Some("aurora")),
-    ];
-    rows.push(MenuRow::submenu(
-        "Scene Backdrop",
-        backdrops
-            .into_iter()
-            .map(|(label, name)| {
-                MenuRow::choice(
-                    label,
-                    MenuAction::SetSceneBackdrop(name),
-                    s.scene_backdrop == name,
-                )
-            })
-            .collect(),
-    ));
+    let mut backdrops = vec![MenuRow::choice(
+        "Off",
+        MenuAction::SetSceneBackdrop(false),
+        s.scene_backdrop.is_none(),
+    )];
+    if let Some(offer) = s.scene_backdrop_offer {
+        backdrops.push(MenuRow::choice(
+            &crate::config::scene_backdrop_label(offer),
+            MenuAction::SetSceneBackdrop(true),
+            s.scene_backdrop.is_some(),
+        ));
+    }
+    rows.push(MenuRow::submenu("Scene Backdrop", backdrops));
     rows
 }
 
@@ -1712,6 +1709,7 @@ mod tests {
             custom_shader_available: false,
             scene_available: false,
             scene_backdrop: None,
+            scene_backdrop_offer: None,
             tint: Tint::None,
             menu_scale: MenuScale::Normal,
             floppy_speed: 100,
