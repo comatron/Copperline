@@ -1728,6 +1728,7 @@ impl MachineSetup {
             F::IdeMaster => self.ide_master.as_deref(),
             F::IdeSlave => self.ide_slave.as_deref(),
             F::RecordingFfmpeg => self.ffmpeg.as_deref(),
+            F::Scene => self.scene.as_deref(),
             F::ScsiRom => self.scsi_rom.as_deref(),
             F::ScsiRomOdd => self.scsi_rom_odd.as_deref(),
             F::ScsiUnit0 => self.scsi_units[0].as_deref(),
@@ -2263,6 +2264,11 @@ impl MachineSetup {
             F::Mt32PcmRom => self.mt32_pcm_rom = Some(path),
             F::ExtendedRom => self.extended_rom = Some(path),
             F::RecordingFfmpeg => self.ffmpeg = Some(path),
+            // Choosing an image is choosing to use it.
+            F::Scene => {
+                self.scene = Some(path);
+                self.bezel = crate::config::BezelStyle::Scene;
+            }
             F::FmvRom => {
                 self.fmv_rom = Some(path);
                 self.fmv_fitted = true;
@@ -2356,6 +2362,7 @@ impl MachineSetup {
             F::CsynthSoundfont => self.csynth_soundfont = None,
             F::Mt32PcmRom => self.mt32_pcm_rom = None,
             F::RecordingFfmpeg => self.ffmpeg = None,
+            F::Scene => self.scene = None,
             F::Df0Image => self.df_playlists[0].clear(),
             F::Df1Image => self.df_playlists[1].clear(),
             F::Df2Image => self.df_playlists[2].clear(),

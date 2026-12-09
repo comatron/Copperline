@@ -441,7 +441,7 @@ pub fn track_display() -> crate::config::TrackDisplay {
 /// How large the pop-up menu is drawn (`[display] menu_scale`, changed live
 /// from the menu itself). Held as an index into [`MenuScale::MENU_ORDER`];
 /// main thread only, like [`SQUARE_PIXEL_ASPECT`].
-static MENU_SCALE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static MENU_SCALE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(1);
 
 pub fn set_menu_scale(scale: crate::config::MenuScale) {
     let index = crate::config::MenuScale::MENU_ORDER

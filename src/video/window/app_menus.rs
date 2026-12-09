@@ -113,6 +113,7 @@ impl App {
             Vec::new()
         };
         let cd_host_drive = self.emu.bus().cd_host_drive().map(str::to_string);
+        let scene_backdrop = crate::config::scene_backdrop();
         let state = MenuState {
             player: crate::video::player_profile(),
             player_save_states: crate::video::player_save_states(),
@@ -174,6 +175,8 @@ impl App {
             shader: self.crt_shader_kind,
             shader_strength: self.shader_strength,
             custom_shader_available: self.custom_shader_path.is_some(),
+            scene_available: crate::config::scene_path().is_some(),
+            scene_backdrop: scene_backdrop.as_deref(),
             tint: self.tint,
             menu_scale: crate::video::menu_scale(),
             floppy_speed: self.emu.bus().floppy.speed_percent(),
@@ -409,6 +412,16 @@ impl App {
                 self.request_redraw();
             }
             A::SetBezel(style) => self.set_bezel(style),
+            A::PickScene => self.pick_scene(),
+            A::SetSceneBackdrop(name) => {
+                crate::config::set_scene_backdrop(name.map(str::to_string));
+                if let Err(msg) = self.reload_scene() {
+                    self.show_osd(format!("Scene: {msg}"));
+                } else {
+                    self.show_osd(format!("Scene backdrop: {}", name.unwrap_or("off")));
+                }
+                self.request_redraw();
+            }
             A::TogglePerfOverlay => self.toggle_perf_overlay(),
 
             A::SetPortDevice(port, device) => {

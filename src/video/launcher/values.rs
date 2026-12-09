@@ -217,6 +217,12 @@ impl MachineSetup {
                 .map(|[x, y]| format!("{x}, {y}"))
                 .unwrap_or_else(|| "Auto".to_string()),
             F::Bezel => self.bezel.menu_label().to_string(),
+            F::SceneBackdrop => match self.scene_backdrop.as_deref() {
+                None => "Off".to_string(),
+                Some("bokeh") => "Bokeh".to_string(),
+                Some("aurora") => "Aurora".to_string(),
+                Some(other) => other.to_string(),
+            },
             F::MenuScale => self.menu_scale.menu_label().to_string(),
             F::TrackDisplay => self.track_display.menu_label().to_string(),
             F::Mt32Lcd => self.mt32_lcd.menu_label().to_string(),
@@ -768,6 +774,20 @@ impl MachineSetup {
             F::Overscan => self.overscan = cycle_slice(&OVERSCANS, self.overscan, forward),
             F::Tint => self.tint = cycle_slice(&TINTS, self.tint, forward),
             F::Bezel => self.bezel = cycle_slice(&BezelStyle::MENU_ORDER, self.bezel, forward),
+            F::SceneBackdrop => {
+                const BACKDROPS: [Option<&str>; 3] = [None, Some("bokeh"), Some("aurora")];
+                let at = BACKDROPS
+                    .iter()
+                    .position(|b| *b == self.scene_backdrop.as_deref())
+                    .unwrap_or(0);
+                let n = BACKDROPS.len();
+                let next = if forward {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                self.scene_backdrop = BACKDROPS[next].map(str::to_string);
+            }
             F::MenuScale => {
                 self.menu_scale = cycle_slice(&MenuScale::MENU_ORDER, self.menu_scale, forward);
             }

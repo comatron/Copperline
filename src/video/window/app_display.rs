@@ -325,6 +325,26 @@ impl App {
 
     /// Draw a given monitor front for the rest of the run (the config file
     /// default is unchanged; set `[display] bezel` to make it stick).
+    /// The Scene Image menu row: pick a PNG, load it, and show it.
+    pub(super) fn pick_scene(&mut self) {
+        let start =
+            crate::config::scene_path().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+        let dialog = PickRequest::file("Select scene image")
+            .filter("PNG image", &["png", "PNG"])
+            .directory(start);
+        self.pick_path(dialog, |app, picked| {
+            let Some(path) = picked else { return };
+            crate::config::set_scene_path(Some(path));
+            match app.reload_scene() {
+                Ok(()) => app.set_bezel(BezelStyle::Scene),
+                Err(msg) => {
+                    app.show_osd(format!("Scene: {msg}"));
+                    app.request_redraw();
+                }
+            }
+        });
+    }
+
     pub(super) fn set_bezel(&mut self, style: BezelStyle) {
         if !self.apply_bezel_style(style) {
             self.show_osd("Monitor bezel unchanged: the display texture could not be resized");

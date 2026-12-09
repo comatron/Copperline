@@ -325,6 +325,8 @@ impl App {
         if self.render.is_none() {
             return;
         }
+        // The user's own choice replaces the start-up check.
+        self.start_fullscreen_check = None;
         if self.window_fullscreen() {
             self.set_window_fullscreen(None);
             info!("fullscreen off");
@@ -340,6 +342,24 @@ impl App {
             // the status bar is hidden): entering fullscreen does not
             // itself change the focus, so no Focused event follows.
             self.apply_auto_mouse_capture();
+        }
+    }
+
+    /// A start-up fullscreen the window did not take: half a second after
+    /// the window was made (or the machine started from the launcher) ask
+    /// once more, then stop checking. Nothing is asked of a window that is
+    /// fullscreen already or has a request outstanding.
+    pub(super) fn recheck_start_fullscreen(&mut self) {
+        let Some(since) = self.start_fullscreen_check else {
+            return;
+        };
+        if since.elapsed() < std::time::Duration::from_millis(500) {
+            return;
+        }
+        self.start_fullscreen_check = None;
+        if self.start_fullscreen && !self.reported_fullscreen() && self.fullscreen_request.is_none()
+        {
+            self.set_window_fullscreen(Some(Fullscreen::Borderless(self.selected_host_monitor())));
         }
     }
 

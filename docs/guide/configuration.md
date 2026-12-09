@@ -1721,6 +1721,8 @@ reports on the on-screen display and the picture falls back to a plain
 window. Like the other presentation passes it never reaches screenshots
 taken by schedule, frame dumps or recordings.
 
+Both settings are also in the menus: the launcher's Video tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
+
 `scene_backdrop` (`"bokeh"`, `"aurora"` or the path of a `.wgsl` file) puts a
 slow, cheap animated light behind a `bezel = "scene"` image, visible wherever
 the PNG is transparent. It renders into a small offscreen texture at most 30

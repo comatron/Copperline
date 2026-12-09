@@ -1738,6 +1738,7 @@ impl App {
         // selected modes for creation as well as updating an existing window.
         self.start_fullscreen = cfg.full_screen;
         self.start_maximized = cfg.maximized && !cfg.full_screen;
+        self.start_fullscreen_check = cfg.full_screen.then(Instant::now);
         self.host_monitor = cfg.monitor.clone();
         self.window_position = cfg.window_position;
         let position = monitors::effective_window_position(

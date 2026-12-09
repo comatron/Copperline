@@ -777,14 +777,18 @@ pub enum BezelStyle {
     Classic,
     /// A whole scene from one PNG with a transparent hole where the
     /// picture shows (`[display] scene`): a monitor on a desk, a room.
-    /// Config only -- it needs the image, so no picker offers it.
+    /// Needs the image; a picker greys it until one is chosen.
     Scene,
 }
 
 impl BezelStyle {
     /// Every style, in the order a picker offers them.
-    pub const MENU_ORDER: [BezelStyle; 3] =
-        [BezelStyle::None, BezelStyle::Model1084, BezelStyle::Classic];
+    pub const MENU_ORDER: [BezelStyle; 4] = [
+        BezelStyle::None,
+        BezelStyle::Model1084,
+        BezelStyle::Classic,
+        BezelStyle::Scene,
+    ];
 
     /// Config name, which round-trips through [`parse_bezel`].
     pub fn label(self) -> &'static str {

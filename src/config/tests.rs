@@ -1687,10 +1687,10 @@ fn display_bezel_names_a_style_and_defaults_to_off() -> Result<()> {
     for style in BezelStyle::MENU_ORDER {
         assert_eq!(parse_bezel(style.label())?, style);
     }
-    // The scene is config-only (no picker offers it), but still round-trips.
+    // The scene is in the pickers (greyed until an image is chosen).
     assert_eq!(parse_bezel(BezelStyle::Scene.label())?, BezelStyle::Scene);
     assert!(BezelStyle::Scene.is_on());
-    assert!(!BezelStyle::MENU_ORDER.contains(&BezelStyle::Scene));
+    assert!(BezelStyle::MENU_ORDER.contains(&BezelStyle::Scene));
     assert!(parse_config("[display]\nbezel = \"1084s\"\n").is_err());
     Ok(())
 }

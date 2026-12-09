@@ -170,7 +170,9 @@ impl RawConfig {
             .menu_scale
             .as_deref()
             .and_then(|s| parse_menu_scale(s).ok())
-            .unwrap_or_default()
+            // The launcher's size when the file names none: the same 2x a
+            // whole Config defaults to.
+            .unwrap_or(MenuScale::Large)
     }
 
     /// The configured status-bar track display (`[display] track_display`),

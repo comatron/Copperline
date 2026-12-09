@@ -636,6 +636,8 @@ pub enum LauncherField {
     Shader,
     ShaderStrength,
     Bezel,
+    Scene,
+    SceneBackdrop,
     PerfOverlay,
     Vsync,
     MenuScale,
@@ -1238,8 +1240,10 @@ pub(super) const SOUND_ROWS: [Row; 1] = [row(F::Toccata, "  Toccata", Cycle)];
 // The emulated picture, in signal order -- what the monitor is fed and how
 // it is drawn -- with the shader pair last, since strength greys off the
 // shader. The host window's own settings are DISPLAY_ROWS.
-pub(super) const VIDEO_ROWS: [Row; 10] = [
+pub(super) const VIDEO_ROWS: [Row; 12] = [
     row(F::Bezel, "Monitor bezel", Cycle),
+    row(F::Scene, "  Scene image", PathRow),
+    row(F::SceneBackdrop, "  Scene backdrop", Cycle),
     row(F::Overscan, "Overscan", Cycle),
     row(F::PixelAspect, "Pixel aspect", Cycle),
     row(F::Scaling, "Scaling", Cycle),

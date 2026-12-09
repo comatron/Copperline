@@ -52,6 +52,11 @@ pub enum MenuAction {
     SetTint(Tint),
     SetMenuScale(MenuScale),
     SetBezel(BezelStyle),
+    /// Choose the scene image (a file picker), and switch the bezel to it.
+    PickScene,
+    /// The animated backdrop behind a scene: `None` off, else a built-in
+    /// name ("bokeh", "aurora").
+    SetSceneBackdrop(Option<&'static str>),
     /// Nudge the TV-presentation centring one lo-res pixel/scan line:
     /// `(dh, dv)`, a monitor's H-CENTER/V-CENTER knobs.
     StepTvCentre(i32, i32),
@@ -568,6 +573,11 @@ pub struct MenuState<'a> {
     /// Whether a custom shader file is configured. Without one the Custom
     /// row is shown but cannot be chosen.
     pub custom_shader_available: bool,
+    /// Whether a scene image is configured: the Scene bezel is greyed
+    /// without one.
+    pub scene_available: bool,
+    /// The scene backdrop in force (a built-in name or a shader path).
+    pub scene_backdrop: Option<&'a str>,
     pub tint: Tint,
     /// How large the menu itself is drawn.
     pub menu_scale: MenuScale,
@@ -870,10 +880,35 @@ fn tint_rows(s: &MenuState) -> Vec<MenuRow> {
 }
 
 fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
-    BezelStyle::MENU_ORDER
+    let mut rows: Vec<MenuRow> = BezelStyle::MENU_ORDER
         .iter()
-        .map(|b| MenuRow::choice(b.menu_label(), MenuAction::SetBezel(*b), s.bezel == *b))
-        .collect()
+        .map(|b| {
+            MenuRow::choice(b.menu_label(), MenuAction::SetBezel(*b), s.bezel == *b)
+                .available(*b != BezelStyle::Scene || s.scene_available)
+        })
+        .collect();
+    // The scene's own settings sit with the bezel styles: a picture to
+    // choose and the light behind it.
+    rows.push(MenuRow::action("Scene Image...", MenuAction::PickScene));
+    let backdrops: [(&str, Option<&'static str>); 3] = [
+        ("Off", None),
+        ("Bokeh", Some("bokeh")),
+        ("Aurora", Some("aurora")),
+    ];
+    rows.push(MenuRow::submenu(
+        "Scene Backdrop",
+        backdrops
+            .into_iter()
+            .map(|(label, name)| {
+                MenuRow::choice(
+                    label,
+                    MenuAction::SetSceneBackdrop(name),
+                    s.scene_backdrop == name,
+                )
+            })
+            .collect(),
+    ));
+    rows
 }
 
 fn centring_rows(s: &MenuState) -> Vec<MenuRow> {
@@ -1675,6 +1710,8 @@ mod tests {
             shader: ShaderKind::None,
             shader_strength: 1.0,
             custom_shader_available: false,
+            scene_available: false,
+            scene_backdrop: None,
             tint: Tint::None,
             menu_scale: MenuScale::Normal,
             floppy_speed: 100,
@@ -2080,7 +2117,8 @@ mod tests {
         let bezel = find(video, "Monitor Bezel").expect("monitor bezel");
         assert_eq!(bezel.value, None, "the bezel row widens its category");
         let styles = bezel.children().expect("bezel styles");
-        assert_eq!(styles.len(), BezelStyle::MENU_ORDER.len());
+        // The styles, then the scene's image picker and backdrop submenu.
+        assert_eq!(styles.len(), BezelStyle::MENU_ORDER.len() + 2);
         for (row, style) in styles.iter().zip(BezelStyle::MENU_ORDER) {
             assert_eq!(row.label, style.menu_label());
             assert_eq!(row.menu_action(), Some(&MenuAction::SetBezel(style)));

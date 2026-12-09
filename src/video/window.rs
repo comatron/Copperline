@@ -1858,6 +1858,11 @@ pub struct App {
     /// full_screen). Applied once in `resumed`; the runtime toggle takes over
     /// after that.
     start_fullscreen: bool,
+    /// When the start-up fullscreen was requested, until it has been
+    /// confirmed or re-asked once: macOS can drop a fullscreen request made
+    /// while the window is still being created or resized, which left the
+    /// window windowed until the menu toggled it.
+    start_fullscreen_check: Option<Instant>,
     /// The fullscreen change last asked of the window, until the window
     /// reports it ([`App::window_fullscreen`]).
     fullscreen_request: Option<FullscreenRequest>,
@@ -3679,6 +3684,7 @@ impl App {
             tint,
             tint_lut: tint_lut(tint),
             start_fullscreen,
+            start_fullscreen_check: None,
             fullscreen_request: None,
             start_maximized,
             host_monitor,
@@ -5490,6 +5496,8 @@ impl ApplicationHandler for App {
         // winit returns from create_window only after the first configure,
         // so the window already reports what the compositor granted.
         self.fullscreen_request = None;
+        self.start_fullscreen_check =
+            (self.start_fullscreen && !headless_capture).then(Instant::now);
         if selected_monitor.is_some() && !self.start_fullscreen {
             monitors::windowed_placement_supported(&window);
         }
@@ -7306,6 +7314,7 @@ impl ApplicationHandler for App {
             return;
         }
         self.settle_fullscreen_request();
+        self.recheck_start_fullscreen();
         self.service_card_monitors(event_loop);
         let host_poll_started = Instant::now();
         // Native Wayland drops arrive whole from the receiver's worker and
