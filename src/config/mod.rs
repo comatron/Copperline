@@ -423,6 +423,10 @@ pub struct Config {
     /// drawn over the whole window, whose fully transparent hole is where
     /// the picture shows. Ignored for every other bezel.
     pub scene: Option<PathBuf>,
+    /// Folder of scene artwork (`[display] scene_library`), searched for
+    /// monitors (`devices`) and whole-window themes (`scenes` / `themes`)
+    /// that Alt+Q/W and Alt+A/S step through.
+    pub scene_library: Option<PathBuf>,
     /// The animated backdrop shown wherever a scene is transparent
     /// (`[display] scene_backdrop`): `"bokeh"`, `"aurora"` or the path of a
     /// WGSL shader. Ignored without a scene.
@@ -3122,6 +3126,7 @@ impl Default for Config {
             bezel: BezelStyle::None,
             bezel_stickers: None,
             scene: None,
+            scene_library: None,
             scene_backdrop: None,
             perf_overlay: false,
             vsync: true,

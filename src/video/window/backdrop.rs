@@ -107,6 +107,10 @@ impl BackdropPass {
 
     /// Install a backdrop's WGSL (or none). Built on the next draw.
     pub(super) fn set_source(&mut self, source: Option<String>) {
+        // The same shader again (a scene was switched): keep what is built.
+        if self.source == source {
+            return;
+        }
         self.source = source;
         self.failed = false;
         self.state = None;

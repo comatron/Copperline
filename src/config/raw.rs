@@ -538,6 +538,11 @@ pub(crate) struct RawDisplay {
     /// transparent hole where the picture shows. Unset or empty: none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) scene: Option<String>,
+    /// Folder of scene artwork to browse with Alt+Q/W (monitors) and Alt+A/S
+    /// (whole-window themes): searched for `devices` and `scenes` / `themes`
+    /// folders. Unset or empty: none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) scene_library: Option<String>,
     /// Animated backdrop behind a scene: "bokeh", "aurora" or the path of
     /// a .wgsl shader. Unset or empty: none.
     #[serde(skip_serializing_if = "Option::is_none")]

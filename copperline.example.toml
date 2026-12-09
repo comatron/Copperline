@@ -897,6 +897,11 @@ video = "PAL"
 # shader_strength = 1.0
 # bezel = "off"
 # scene = "/data/amiga/rooms/a500.png"
+# scene_library: folder of scene artwork (TheNamec's pack layout: `devices`
+# and `scenes`/`themes` folders). While set, plain Q/W step through its
+# monitors and A/S through its whole-window themes (those keys then do not
+# reach the Amiga).
+# scene_library = "/data/amiga/scenes"
 # scene_backdrop: an animated, cheap light shader behind the scene's
 # transparent areas (drawn at <=30 fps into a small texture): "bokeh",
 # "aurora" or the path of your own .wgsl file. Needs a scene.

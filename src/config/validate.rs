@@ -489,6 +489,11 @@ impl TryFrom<RawConfig> for Config {
             Some("") => None,
             Some(p) => Some(PathBuf::from(p)),
         };
+        let scene_library = match raw.display.scene_library.as_deref().map(str::trim) {
+            None => defaults.scene_library.clone(),
+            Some("") => None,
+            Some(p) => Some(PathBuf::from(p)),
+        };
         let scene_backdrop = match raw.display.scene_backdrop.as_deref().map(str::trim) {
             None => defaults.scene_backdrop.clone(),
             Some("") => None,
@@ -1732,6 +1737,7 @@ impl TryFrom<RawConfig> for Config {
             bezel,
             bezel_stickers,
             scene,
+            scene_library,
             scene_backdrop,
             perf_overlay,
             vsync,

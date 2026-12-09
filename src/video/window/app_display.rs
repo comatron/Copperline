@@ -325,6 +325,52 @@ impl App {
 
     /// Draw a given monitor front for the rest of the run (the config file
     /// default is unchanged; set `[display] bezel` to make it stick).
+    /// Step through the scene library: a monitor (`Device`) or a
+    /// whole-window theme, `step` entries on from the one showing. Switches
+    /// the bezel to the scene on the way. Q/W and A/S call this.
+    pub(super) fn cycle_scene(&mut self, kind: scene::SceneKind, step: i32) {
+        let label = match kind {
+            scene::SceneKind::Device => "Device",
+            scene::SceneKind::Theme => "Theme",
+        };
+        let Some(root) = crate::config::scene_library() else {
+            return;
+        };
+        let lib = scene::scan_library(&root);
+        let list = lib.list(kind);
+        if list.is_empty() {
+            self.show_osd(format!(
+                "No {} found in {}",
+                label.to_lowercase(),
+                root.display()
+            ));
+            self.request_redraw();
+            return;
+        }
+        let n = list.len() as i32;
+        let current = crate::config::scene_path()
+            .and_then(|p| list.iter().position(|q| *q == p))
+            .map(|i| i as i32);
+        let next = match current {
+            Some(i) => (i + step).rem_euclid(n),
+            None if step >= 0 => 0,
+            None => n - 1,
+        } as usize;
+        let path = list[next].clone();
+        let name = scene::display_name(&path);
+        crate::config::set_scene_path(Some(path));
+        match self.reload_scene() {
+            Ok(()) => {
+                if self.bezel != BezelStyle::Scene {
+                    self.set_bezel(BezelStyle::Scene);
+                }
+                self.show_osd(format!("{label} {}/{n}: {name}", next + 1));
+            }
+            Err(msg) => self.show_osd(format!("{label} {name}: {msg}")),
+        }
+        self.request_redraw();
+    }
+
     /// The Scene Image menu row: pick a PNG, load it, and show it.
     pub(super) fn pick_scene(&mut self) {
         let start =

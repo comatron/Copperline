@@ -1859,6 +1859,9 @@ impl App {
         crate::config::set_scene_backdrop(crate::config::resolve_scene_backdrop(
             cfg.scene_backdrop.clone(),
         ));
+        crate::config::set_scene_library(crate::config::resolve_scene_library(
+            cfg.scene_library.clone(),
+        ));
         let scene_error = self.reload_scene().err();
         self.perf_overlay = crate::config::resolve_perf_overlay(cfg.perf_overlay);
         self.set_frame_lock(cfg.frame_lock);

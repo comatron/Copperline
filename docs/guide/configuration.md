@@ -1716,10 +1716,26 @@ The scene is config-only: no menu picks it, `COPPERLINE_SCENE` (a file
 path, or empty for none) overrides `scene` for a single run, and
 Cmd+M / Alt+M turns it off and back on like any front. It hides the status
 bar and is skipped while a menu or panel is open, like the other fronts.
-A file that fails to load (missing, not a PNG, or no transparent hole)
+A file that fails to load (missing or not a PNG)
 reports on the on-screen display and the picture falls back to a plain
 window. Like the other presentation passes it never reaches screenshots
 taken by schedule, frame dumps or recordings.
+
+`scene_library` names a folder of scene artwork to browse. Copperline looks
+below it for folders called `devices` (bare monitors: each `device.png`) and
+`scenes` or `themes` (whole-window scenes: each `overlay_flat_day.png`),
+the layout of TheNamec's packs. While `scene_library` is set, plain **Q** and
+**W** step back and forward through the monitors, **A** and **S** through the
+whole-window themes, and the bezel switches to the scene on the first
+press; the name and position show on the screen. These four keys then no
+longer reach the Amiga, so take the line out to type with them again.
+
+A *monitor* has no see-through screen, only an opaque placeholder where the
+tube is. Copperline finds that flat-coloured area, cuts it out, fits the
+picture into it at 4:3 and puts the monitor on the animated backdrop
+(`scene_backdrop`). A *theme* fills the window by itself, shows no backdrop
+and is not drawn on one. The scene covers the display area only, so the
+status bar and the on-screen keyboard stay visible under it.
 
 Both settings are also in the menus: the launcher's Video tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
 

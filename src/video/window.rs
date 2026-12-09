@@ -2606,17 +2606,17 @@ fn present_job(
                         // With no scene loaded it falls through to the plain
                         // picture below, as an unreadable file should.
                         let scene = (crt.bezel_active && crt.style == BezelStyle::Scene)
-                            .then(|| scene_pass.layout(job.surface))
+                            .then(|| scene_pass.layout(crt.viewport))
                             .flatten();
                         if let Some(scene) = scene {
                             scene_pass.prepare(&ctx.device, &ctx.queue);
-                            scene_pass.clear(encoder, target);
+                            scene_pass.fill_black(encoder, target, crt.viewport);
                             scene_pass.draw_backdrop(
                                 &ctx.device,
                                 &ctx.queue,
                                 encoder,
                                 target,
-                                job.surface,
+                                crt.viewport,
                             );
                             let mut uniforms = crt.uniforms.with_viewport(scene.hole);
                             let kind = if crt.crt_active {
@@ -5737,6 +5737,28 @@ impl ApplicationHandler for App {
                     && state == ElementState::Pressed
                     && self.handle_menu_key(code, event_loop)
                 {
+                    return;
+                }
+                // With a scene library configured, plain Q/W step through its
+                // monitors and A/S through its whole-window themes. These keys
+                // are then not the Amiga's: take the line out of the config to
+                // type with them again.
+                if matches!(
+                    code,
+                    KeyCode::KeyQ | KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS
+                ) && self.modifiers == ModifiersState::empty()
+                    && crate::config::scene_library().is_some()
+                    && !self.modal_ui_active()
+                {
+                    if state == ElementState::Pressed && !repeat {
+                        let (kind, step) = match code {
+                            KeyCode::KeyQ => (scene::SceneKind::Device, -1),
+                            KeyCode::KeyW => (scene::SceneKind::Device, 1),
+                            KeyCode::KeyA => (scene::SceneKind::Theme, -1),
+                            _ => (scene::SceneKind::Theme, 1),
+                        };
+                        self.cycle_scene(kind, step);
+                    }
                     return;
                 }
                 match (code, state) {

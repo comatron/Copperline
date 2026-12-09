@@ -176,6 +176,31 @@ pub fn scene_backdrop() -> Option<String> {
         .clone()
 }
 
+/// Resolve the scene library folder: `COPPERLINE_SCENE_LIBRARY` overrides
+/// `[display] scene_library` for one run; empty clears it.
+pub fn resolve_scene_library(from_config: Option<PathBuf>) -> Option<PathBuf> {
+    match crate::envcfg::var("COPPERLINE_SCENE_LIBRARY") {
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(PathBuf::from(v.trim())),
+        None => from_config,
+    }
+}
+
+static SCENE_LIBRARY: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+pub fn set_scene_library(path: Option<PathBuf>) {
+    *SCENE_LIBRARY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = path;
+}
+
+pub fn scene_library() -> Option<PathBuf> {
+    SCENE_LIBRARY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
 pub fn scene_path() -> Option<PathBuf> {
     SCENE_PATH
         .lock()
