@@ -432,8 +432,26 @@ impl App {
     /// the host enough to starve a machine that keeps running behind them
     /// (the sound stutters and the pacer slips for as long as they stay), so
     /// the machine is held, silent, like behind a picker sheet.
+    ///
+    /// The same goes for the panels that take the window over for a task of
+    /// their own -- the gamepad calibration, the key map, the shortcut list,
+    /// About, the drop chooser and the state browser: the game behind them
+    /// stays where it was. The debugger, frame analyzer and console are the
+    /// exception, since they exist to watch (or step) a machine.
     pub(super) fn ui_holds_machine(&self) -> bool {
-        self.ui.menu_open || matches!(self.ui.panel, Some(Panel::Launcher(_)))
+        self.ui.menu_open
+            || matches!(
+                self.ui.panel,
+                Some(
+                    Panel::Launcher(_)
+                        | Panel::Calibration(_)
+                        | Panel::InputMap(_)
+                        | Panel::About
+                        | Panel::Shortcuts
+                        | Panel::DropChooser(_)
+                        | Panel::States(_)
+                )
+            )
     }
 
     /// Collect a dismissed sheet's answer and run what was waiting on it.

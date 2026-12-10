@@ -2057,8 +2057,8 @@ shader never fails the config, and never stops the machine from running.
 ```toml
 [audio]
 floppy_sounds = true        # drive sounds on/off; the sounds come from the set below
-floppy_sounds_volume = 25   # 0-100, relative to Paula's output (default 25)
-# floppy_sounds_set = "A500"  # a WinUAE/FS-UAE sample set; without one the drives are silent
+floppy_sounds_volume = 20   # 0-100, relative to Paula's output (default 20)
+# floppy_sounds_set = "A500"  # a WinUAE/FS-UAE sample set (default A500, if installed)
 # output_device = "..."     # host output device (substring); omit = system default
 # output_enabled = true     # false = no sound (GUI "Disabled"); --audio/--noaudio still win
 channel_mode = "stereo"     # "stereo" (default) or "mono"
@@ -2081,9 +2081,9 @@ played.)
 `floppy_sounds` is the switch for all drive sounds: with it `false` the
 drives are silent whatever `floppy_sounds_set` names. While it is on,
 `floppy_sounds_set` names a recorded sample set -- the drive sound packs
-WinUAE and FS-UAE use (FS-UAE's `floppy_drive_N_sounds`). Leaving the key out,
-or setting it to `""` or `"synthesized"`, leaves the drives silent: the
-built-in synthesis is no longer played. A set is up to five WAV files sharing
+WinUAE and FS-UAE use (FS-UAE's `floppy_drive_N_sounds`). Leaving the key out, or setting it to `""` or `"synthesized"`, plays the
+set named `A500` if the `Floppy Sounds` folder has it, and otherwise leaves the
+drives silent: the built-in synthesis is no longer played. A set is up to five WAV files sharing
 a name:
 
 | File | Plays |
@@ -2103,7 +2103,7 @@ or to its folder joined with the name (`".../floppysounds/A500"`), so a set
 can stay where WinUAE or FS-UAE keeps it. File names match case-insensitively
 and the `.wav` may be left off, as in WinUAE. Any of the five files may be
 missing; that sound is just silent. The launcher's Audio category has a
-*Floppy sound set* row that steps through **None (silent)** and every set in
+*Floppy sound set* row that steps through **Default (A500)** and every set in
 the folder.
 
 A set plays the way WinUAE plays it, so it sounds the same as there. A click
@@ -2112,7 +2112,7 @@ first is the click for stepping onto cylinder 0, the next for cylinder 1, and
 so on, the last standing in for any cylinder past the count. The motor and
 click sounds of a drive are averaged together, as are several drives
 sounding at once, and 16-bit full scale is mixed at the same level as CD
-audio; `floppy_sounds_volume` (default 25) still scales the result. The host output volume (the status bar's slider) starts at 70%. The files are read
+audio; `floppy_sounds_volume` (default 20) still scales the result. The host output volume (the status bar's slider) starts at 60%. The files are read
 when the machine starts. A set that is missing or unreadable logs a warning
 and leaves the drives silent, rather than failing the configuration. Which set is playing is a host preference, not machine state:
 save states, input replays and netplay are unaffected by it, and two netplay

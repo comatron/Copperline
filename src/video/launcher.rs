@@ -6368,7 +6368,7 @@ fn sound_set_choices(home: Option<&Path>) -> Vec<String> {
     choices
 }
 
-/// Step the floppy sound set through "None (silent)" (`None`), then each set
+/// Step the floppy sound set through "Default" (`None`), then each set
 /// installed in the floppy sounds folder. A set the configuration names
 /// that is not among them -- a path, or one since removed -- keeps a place
 /// at the end, so stepping past it and back does not lose it.

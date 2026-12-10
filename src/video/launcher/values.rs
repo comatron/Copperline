@@ -274,7 +274,7 @@ impl MachineSetup {
             F::ShaderStrength => format!("{:.2}", self.shader_strength),
             F::FloppyVolume => format!("{}%", self.floppy_volume),
             F::FloppySoundSet => match &self.floppy_sounds_set {
-                None => "None (silent)".to_string(),
+                None => format!("Default ({})", crate::config::DEFAULT_FLOPPY_SOUNDS_SET),
                 Some(set) => crate::drive_sounds::sample_set::display_name(set),
             },
             F::PacingBudget => match self.pacing_budget {

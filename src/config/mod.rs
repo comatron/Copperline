@@ -2141,13 +2141,16 @@ pub struct AudioConfig {
     pub asio_sample_rate: u32,
 }
 
-/// Drive sounds start at a quarter of Paula's level: a mechanism in the
+/// The sample set the drives play when none is configured.
+pub const DEFAULT_FLOPPY_SOUNDS_SET: &str = "A500";
+
+/// Drive sounds start at a fifth of Paula's level: a mechanism in the
 /// background, not an instrument.
-pub const DEFAULT_FLOPPY_SOUNDS_VOLUME: u8 = 25;
+pub const DEFAULT_FLOPPY_SOUNDS_VOLUME: u8 = 20;
 
 /// The host output volume a machine starts at (the status bar's slider), in
 /// percent. Full scale is loud on most outputs.
-pub const DEFAULT_OUTPUT_VOLUME_PERCENT: u8 = 70;
+pub const DEFAULT_OUTPUT_VOLUME_PERCENT: u8 = 60;
 
 impl Default for AudioConfig {
     fn default() -> Self {

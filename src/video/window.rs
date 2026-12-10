@@ -1910,6 +1910,12 @@ pub struct App {
     /// click, automatically whenever the window holds the focus, or only on
     /// the Cmd/Alt+G shortcut.
     mouse_capture: crate::config::MouseCapture,
+    /// The animated scene backdrop's render rate while one is on show (a
+    /// monitor scene with a backdrop shader), else `None`. It keeps the loop
+    /// redrawing at that rate whether or not the machine gives a new picture.
+    backdrop_fps: Option<f32>,
+    /// When the window last redrew, for the backdrop's own pacing.
+    last_redraw: std::time::Instant,
     /// Middle click releases capture instead of reaching the guest.
     middle_click_release: bool,
     /// Consume the matching lift after a middle click released capture.
@@ -3706,6 +3712,8 @@ impl App {
             mouse_sensitivity,
             mouse_sensitivity_factor: mouse_sensitivity_factor(mouse_sensitivity),
             mouse_capture,
+            backdrop_fps: None,
+            last_redraw: std::time::Instant::now(),
             middle_click_release,
             middle_click_release_held: false,
             auto_capture_hint_shown: false,
@@ -6452,6 +6460,7 @@ impl ApplicationHandler for App {
                 self.apply_surface_size(size);
             }
             WindowEvent::RedrawRequested => {
+                self.last_redraw = std::time::Instant::now();
                 self.frame_lock
                     .schedule
                     .mark(1, crate::timebase::Instant::now());
@@ -7488,22 +7497,37 @@ impl ApplicationHandler for App {
         // The About panel animates on the clock, so it too must keep the
         // loop awake while it is up.
         let about_open = matches!(self.ui.panel, Some(Panel::About));
-        event_loop.set_control_flow(
-            if running
-                || osd_active
-                || calibrating
-                || writing_image
-                || scrolling
-                || typing
-                || about_open
-                || focused
-                || pad_hotkey_watch
-            {
-                ControlFlow::Poll
-            } else {
-                ControlFlow::Wait
-            },
-        );
+        // The backdrop runs on the clock, not on the machine: a loading
+        // screen or a still picture gives the window nothing new to draw, and
+        // the shader behind the monitor must not stop with it.
+        let mut backdrop_wake = None;
+        if let Some(fps) = self.backdrop_fps {
+            if self.bezel == BezelStyle::Scene && self.launcher_state().is_none() {
+                let period = std::time::Duration::from_secs_f32(1.0 / fps);
+                let next = self.last_redraw + period;
+                if std::time::Instant::now() >= next {
+                    self.request_redraw();
+                }
+                backdrop_wake = Some(next.max(std::time::Instant::now()));
+            }
+        }
+        let flow = if running
+            || osd_active
+            || calibrating
+            || writing_image
+            || scrolling
+            || typing
+            || about_open
+            || focused
+            || pad_hotkey_watch
+        {
+            ControlFlow::Poll
+        } else if let Some(at) = backdrop_wake {
+            ControlFlow::WaitUntil(at)
+        } else {
+            ControlFlow::Wait
+        };
+        event_loop.set_control_flow(flow);
         self.schedule_egui_debugger_repaint(event_loop);
         if writing_image && !running {
             // Nothing else paces the loop while the machine is off; check

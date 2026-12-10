@@ -650,14 +650,22 @@ impl App {
         }
         let backdrop = crate::config::scene_backdrop();
         // The backdrop is its own failure: a scene still draws without one.
+        let is_device = gpu.scene_pass.kind() == Some(scene::SceneKind::Device);
+        let mut live_fps = None;
         match backdrop.as_deref().map(backdrop::source_for).transpose() {
-            Ok(source) => gpu.scene_pass.set_backdrop(source),
+            Ok(source) => {
+                if is_device {
+                    live_fps = source.as_ref().map(|s| s.fps);
+                }
+                gpu.scene_pass.set_backdrop(source)
+            }
             Err(msg) => {
                 gpu.scene_pass.set_backdrop(None);
                 error!("[display] scene_backdrop: {msg}");
                 problems.push(msg.lines().next().unwrap_or_default().to_string());
             }
         }
+        self.backdrop_fps = live_fps;
         if problems.is_empty() {
             Ok(())
         } else {

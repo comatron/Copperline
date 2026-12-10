@@ -3628,8 +3628,8 @@ fn realtime_catchup_limit(live_output_lead_seconds: f64) -> Duration {
 /// Give every drive the configured WinUAE-format sample set. The set is the
 /// user's own files, not part of the machine, so one that is missing or
 /// unreadable leaves the drives silent and says why rather than failing the
-/// build. With no set configured the drives are silent as well: the
-/// synthesized sounds are not used.
+/// build. With no set configured the default set is tried, and the drives
+/// are silent without it: the synthesized sounds are not used.
 fn fit_drive_sample_set(sounds: &mut crate::drive_sounds::DriveSounds, value: Option<&str>) {
     use crate::drive_sounds::{DriveVoice, SampleSet, NUM_DRIVES};
     let voice = match value.map(SampleSet::open) {
@@ -3641,7 +3641,15 @@ fn fit_drive_sample_set(sounds: &mut crate::drive_sounds::DriveSounds, value: Op
             warn!("floppy sounds: {e:#}; the drives stay silent");
             DriveVoice::Silent
         }
-        None => DriveVoice::Silent,
+        // No set configured: the default one, if it is installed; the
+        // drives stay quiet without a word when it is not.
+        None => SampleSet::open(crate::config::DEFAULT_FLOPPY_SOUNDS_SET).map_or_else(
+            |_| DriveVoice::Silent,
+            |set| {
+                info!("floppy sounds: default sample set {:?}", set.name());
+                DriveVoice::Sampled(std::sync::Arc::new(set))
+            },
+        ),
     };
     for drive in 0..NUM_DRIVES {
         sounds.set_drive_voice(drive, voice.clone());

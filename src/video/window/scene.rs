@@ -439,6 +439,12 @@ fn bled(hole: (u32, u32, u32, u32), w: u32, h: u32) -> (u32, u32, u32, u32) {
     (x0, y0, x1 - x0, y1 - y0)
 }
 
+/// The box a monitor is scaled to fit, as fractions of the display area:
+/// left, top, width, height. Measured from the reference picture: the monitor
+/// fills at most 61.8% of the width and 83.7% of the height, centred, its
+/// bottom edge 9.7% above the bottom of the window.
+const DEVICE_BOX: (f32, f32, f32, f32) = (0.1911, 0.0661, 0.6182, 0.8372);
+
 /// Place an image of `image` pixels on a `surface`: the letterboxed rect
 /// the image fills and the hole's rect inside it.
 pub(super) fn layout_for(surface: (u32, u32), meta: &SceneMeta) -> Option<SceneLayout> {
@@ -446,9 +452,26 @@ pub(super) fn layout_for(surface: (u32, u32), meta: &SceneMeta) -> Option<SceneL
     if sw < 1.0 || sh < 1.0 || meta.w == 0 || meta.h == 0 {
         return None;
     }
-    let scale = (sw / meta.w as f32).min(sh / meta.h as f32);
+    // A whole-window bezel fills the window. A monitor does not: it sits in
+    // a box (DEVICE_BOX), centred, with its foot on the box's bottom edge, so
+    // it leaves the backdrop room around it.
+    let (bx, by, bw, bh) = if meta.kind == SceneKind::Device {
+        (
+            sw * DEVICE_BOX.0,
+            sh * DEVICE_BOX.1,
+            sw * DEVICE_BOX.2,
+            sh * DEVICE_BOX.3,
+        )
+    } else {
+        (0.0, 0.0, sw, sh)
+    };
+    let scale = (bw / meta.w as f32).min(bh / meta.h as f32);
     let (fw, fh) = (meta.w as f32 * scale, meta.h as f32 * scale);
-    let (fx, fy) = ((sw - fw) * 0.5, (sh - fh) * 0.5);
+    let (fx, fy) = if meta.kind == SceneKind::Device {
+        (bx + (bw - fw) * 0.5, by + bh - fh)
+    } else {
+        ((sw - fw) * 0.5, (sh - fh) * 0.5)
+    };
     let (hx, hy, hw, hh) = bled(meta.hole, meta.w, meta.h);
     let (sx, sy, sw2, sh2) = meta.solid;
     Some(SceneLayout {
@@ -1011,6 +1034,32 @@ mod tests {
                 (100.0 + 2.0 * b) * 2.0
             )
         );
+    }
+
+    #[test]
+    fn a_monitor_sits_in_its_box_with_its_foot_on_the_bottom_edge() {
+        let meta = SceneMeta {
+            w: 3050,
+            h: 2640,
+            hole: (600, 300, 1800, 1350),
+            kind: SceneKind::Device,
+            solid: (0, 0, 3050, 2640),
+        };
+        let l = layout_for((2559, 1438), &meta).expect("layout");
+        let (bx, by, bw, bh) = (
+            2559.0 * DEVICE_BOX.0,
+            1438.0 * DEVICE_BOX.1,
+            2559.0 * DEVICE_BOX.2,
+            1438.0 * DEVICE_BOX.3,
+        );
+        let (fx, fy, fw, fh) = l.fit;
+        // Inside the box, never larger than it, aspect kept.
+        assert!(fx >= bx - 0.5 && fx + fw <= bx + bw + 0.5);
+        assert!(fy >= by - 0.5 && fy + fh <= by + bh + 0.5);
+        assert!((fw / fh - 3050.0 / 2640.0).abs() < 1e-3);
+        // Centred across, resting on the bottom edge.
+        assert!(((fx + fw / 2.0) - (bx + bw / 2.0)).abs() < 0.5);
+        assert!(((fy + fh) - (by + bh)).abs() < 0.5);
     }
 
     #[test]

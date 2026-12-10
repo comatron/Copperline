@@ -5954,7 +5954,7 @@ fn floppy_sound_set_round_trips_through_raw_config() {
     s.floppy_sounds_set = None;
     assert_eq!(
         s.value_label(LauncherField::FloppySoundSet),
-        "None (silent)"
+        "Default (A500)"
     );
     assert_eq!(s.to_raw().audio.floppy_sounds_set, None);
 }
