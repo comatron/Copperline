@@ -403,7 +403,12 @@ pub(super) fn load(path: &Path) -> Result<Scene, String> {
         ));
     }
     let mut px = px;
-    let (hole, kind) = match find_hole(&px, w, h) {
+    // A theme's hole is inside the picture. A monitor's transparent pixels
+    // are its outline (corners, a strip along an edge), which reach the
+    // image border: that is no hole.
+    let interior =
+        find_hole(&px, w, h).filter(|&(x, y, hw, hh)| x > 0 && y > 0 && x + hw < w && y + hh < h);
+    let (hole, kind) = match interior {
         Some(hole) => (hole, SceneKind::Theme),
         None => {
             let (cut, picture) = device_screen(&px, w, h);

@@ -7066,11 +7066,18 @@ impl ApplicationHandler for App {
                                 bezel_active,
                                 uniforms,
                                 viewport,
+                                // The whole window. Only a panel strip (the
+                                // keyboard, a synth panel) takes room from it;
+                                // the status bar is drawn over the scene.
                                 scene_rect: (
                                     0.0,
                                     0.0,
                                     r.surface_size.0 as f32,
-                                    layout.chrome_dst.map_or(r.surface_size.1, |c| c.1) as f32,
+                                    if chrome_height() == status_bar_height() {
+                                        r.surface_size.1
+                                    } else {
+                                        layout.chrome_dst.map_or(r.surface_size.1, |c| c.1)
+                                    } as f32,
                                 ),
                             })
                         } else {
