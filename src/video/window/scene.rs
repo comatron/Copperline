@@ -193,6 +193,10 @@ pub(super) struct SceneMeta {
     /// Where the picture goes, in image pixels: x, y, width, height.
     pub(super) hole: (u32, u32, u32, u32),
     pub(super) kind: SceneKind,
+    /// The part of the image that is certainly opaque and so hides
+    /// whatever is drawn behind it (a monitor's body, a little inside its
+    /// outline), in image pixels. The backdrop skips it.
+    pub(super) solid: (u32, u32, u32, u32),
 }
 
 /// A decoded scene: its placement facts and the mip chain waiting for the
@@ -209,6 +213,47 @@ pub(super) struct SceneLayout {
     pub(super) fit: (f32, f32, f32, f32),
     /// Where the picture goes: the hole, bleed included.
     pub(super) hole: (f32, f32, f32, f32),
+    /// The opaque body of the image: nothing behind it shows.
+    pub(super) solid: (f32, f32, f32, f32),
+}
+
+/// The opaque core of an image: the box of the rows and columns that are
+/// mostly fully opaque, pulled in by a few percent so a rounded corner or
+/// a soft shadow edge stays outside it. `None` when nothing is solid.
+pub(super) fn find_solid(px: &[u8], w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
+    let (w, h) = (w as usize, h as usize);
+    if w == 0 || h == 0 || px.len() < w * h * 4 {
+        return None;
+    }
+    let mut rows = vec![0u32; h];
+    let mut cols = vec![0u32; w];
+    for y in 0..h {
+        for x in 0..w {
+            if px[(y * w + x) * 4 + 3] >= 250 {
+                rows[y] += 1;
+                cols[x] += 1;
+            }
+        }
+    }
+    let span = |counts: &[u32]| -> Option<(usize, usize)> {
+        let min = counts.iter().copied().max().filter(|&m| m > 0)? / 2;
+        let first = counts.iter().position(|&c| c >= min.max(1))?;
+        let last = counts.iter().rposition(|&c| c >= min.max(1))?;
+        Some((first, last))
+    };
+    let (y0, y1) = span(&rows)?;
+    let (x0, x1) = span(&cols)?;
+    let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
+    let (mx, my) = (bw * 6 / 100, bh * 6 / 100);
+    if bw <= 2 * mx || bh <= 2 * my {
+        return None;
+    }
+    Some((
+        (x0 + mx) as u32,
+        (y0 + my) as u32,
+        (bw - 2 * mx) as u32,
+        (bh - 2 * my) as u32,
+    ))
 }
 
 /// Bounding box of the transparent hole in an RGBA image, or `None` when
@@ -269,7 +314,21 @@ pub(super) fn device_screen(px: &[u8], w: u32, h: u32) -> (PxRect, PxRect) {
         let rh = (rw * 3 / 4).min(h);
         ((w - rw) / 2, (h as f32 * 0.08) as u32, rw, rh)
     });
-    (cut, fit_4_3(cut))
+    (cut, picture_in(cut))
+}
+
+/// The picture rect for a screen cut-out. A cut-out within a tenth of 4:3
+/// is filled edge to edge (a stretch too small to see), which leaves no
+/// slit of the backdrop between the picture and the monitor's frame; a
+/// stranger shape keeps the 4:3 fit.
+fn picture_in(cut: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+    let (_, _, w, h) = cut;
+    let ratio = w as f32 / h.max(1) as f32;
+    if (ratio / (4.0 / 3.0) - 1.0).abs() <= 0.10 {
+        cut
+    } else {
+        fit_4_3(cut)
+    }
 }
 
 /// The largest 4:3 rect inside `r`, centred.
@@ -284,8 +343,18 @@ fn fit_4_3(r: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
     }
 }
 
+/// The screen's bounding box, found with the loosest colour tolerance
+/// that still gives a plausible screen. A dark tube hardly differs from
+/// the dark frame around it, so the loose fill leaks out into the frame;
+/// a tighter one stays inside the glass.
 fn flood_screen(px: &[u8], w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
-    const TOLERANCE: i32 = 10;
+    [10, 6, 3, 2]
+        .into_iter()
+        .find_map(|tolerance| flood_screen_with(px, w, h, tolerance))
+}
+
+fn flood_screen_with(px: &[u8], w: u32, h: u32, tolerance: i32) -> Option<(u32, u32, u32, u32)> {
+    let tol = tolerance;
     let (wz, hz) = (w as usize, h as usize);
     if wz < 32 || hz < 32 || px.len() < wz * hz * 4 {
         return None;
@@ -297,7 +366,7 @@ fn flood_screen(px: &[u8], w: u32, h: u32) -> Option<(u32, u32, u32, u32)> {
         return None;
     }
     let close = |p: &[u8]| {
-        p[3] >= 200 && (0..3).all(|c| (i32::from(p[c]) - i32::from(seed[c])).abs() <= TOLERANCE)
+        p[3] >= 200 && (0..3).all(|c| (i32::from(p[c]) - i32::from(seed[c])).abs() <= tol)
     };
     let mut seen = vec![false; wz * hz];
     let mut stack = vec![(sx, sy)];
@@ -355,6 +424,8 @@ pub(super) fn layout_in(rect: (f32, f32, f32, f32), meta: &SceneMeta) -> Option<
     l.fit.1 += rect.1;
     l.hole.0 += rect.0;
     l.hole.1 += rect.1;
+    l.solid.0 += rect.0;
+    l.solid.1 += rect.1;
     Some(l)
 }
 
@@ -379,7 +450,14 @@ pub(super) fn layout_for(surface: (u32, u32), meta: &SceneMeta) -> Option<SceneL
     let (fw, fh) = (meta.w as f32 * scale, meta.h as f32 * scale);
     let (fx, fy) = ((sw - fw) * 0.5, (sh - fh) * 0.5);
     let (hx, hy, hw, hh) = bled(meta.hole, meta.w, meta.h);
+    let (sx, sy, sw2, sh2) = meta.solid;
     Some(SceneLayout {
+        solid: (
+            fx + sx as f32 * scale,
+            fy + sy as f32 * scale,
+            sw2 as f32 * scale,
+            sh2 as f32 * scale,
+        ),
         fit: (fx, fy, fw, fh),
         hole: (
             fx + hx as f32 * scale,
@@ -449,6 +527,12 @@ pub(super) fn load(path: &Path) -> Result<Scene, String> {
             (picture, SceneKind::Device)
         }
     };
+    // Only a monitor has a backdrop behind it, and only its body hides it.
+    let solid = if kind == SceneKind::Device {
+        find_solid(&px, w, h).unwrap_or((0, 0, 0, 0))
+    } else {
+        (0, 0, w, h)
+    };
     let mut mips = vec![Mip { w, h, px }];
     while let Some(last) = mips.last() {
         if last.w == 1 && last.h == 1 {
@@ -458,7 +542,13 @@ pub(super) fn load(path: &Path) -> Result<Scene, String> {
         mips.push(next);
     }
     Ok(Scene {
-        meta: SceneMeta { w, h, hole, kind },
+        meta: SceneMeta {
+            w,
+            h,
+            hole,
+            kind,
+            solid,
+        },
         mips,
     })
 }
@@ -777,9 +867,22 @@ impl ScenePass {
         let Some(pipeline) = pipeline.as_ref() else {
             return;
         };
-        let Some(group) =
-            backdrop.prepare(device, queue, encoder, bind_group_layout, sampler, surface)
-        else {
+        // What the monitor's body covers is not drawn behind it.
+        let hidden = self
+            .meta
+            .as_ref()
+            .and_then(|m| layout_for(surface, m))
+            .map(|l| l.solid)
+            .filter(|r| r.2 > 0.0 && r.3 > 0.0);
+        let Some(group) = backdrop.prepare(
+            device,
+            queue,
+            encoder,
+            bind_group_layout,
+            sampler,
+            surface,
+            hidden,
+        ) else {
             return;
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -892,6 +995,7 @@ mod tests {
             h: 200,
             hole: (100, 50, 200, 100),
             kind: SceneKind::Theme,
+            solid: (0, 0, 0, 0),
         };
         // 1000x400 surface: scale 2, image 800x400, centred at x = 100.
         let l = layout_for((1000, 400), &meta).expect("layout");
@@ -922,6 +1026,7 @@ mod tests {
             h: 10,
             hole: (2, 2, 4, 4),
             kind: SceneKind::Theme,
+            solid: (0, 0, 0, 0),
         };
         assert_eq!(layout_for((0, 100), &meta), None);
     }
@@ -1086,5 +1191,23 @@ mod tests {
         );
         assert_eq!(split_variant("Wall Neon Smoke"), ("Wall Neon Smoke".to_string(), None));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_dark_screen_is_told_from_a_dark_frame() {
+        // Glass 21, frame 26: the loose tolerance leaks into the frame and
+        // is rejected, the tight one finds the glass.
+        let (w, h) = (400usize, 300usize);
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let glass = (40..360).contains(&x) && (30..270).contains(&y);
+                let v = if glass { 21 } else { 26 };
+                px[(y * w + x) * 4..][..4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let (cut, picture) = device_screen(&px, w as u32, h as u32);
+        assert_eq!(cut, (40, 30, 320, 240));
+        assert_eq!(picture, cut, "4:3 glass is filled edge to edge");
     }
 }

@@ -792,11 +792,19 @@ impl MachineSetup {
                 }
             }
             F::SceneBackdrop => {
-                // Off, or the shader that was set last (the configured one).
-                self.scene_backdrop = match self.scene_backdrop {
-                    Some(_) => None,
-                    None => crate::config::scene_backdrop_offer(),
-                };
+                // Off, then each backdrop shader in the library folder.
+                let n = self.scene_backdrops.len() + 1;
+                let at = self
+                    .scene_backdrop
+                    .as_deref()
+                    .and_then(|cur| {
+                        self.scene_backdrops
+                            .iter()
+                            .position(|s| s.eq_ignore_ascii_case(cur))
+                    })
+                    .map_or(0, |i| i + 1);
+                let next = if forward { (at + 1) % n } else { (at + n - 1) % n };
+                self.scene_backdrop = next.checked_sub(1).map(|i| self.scene_backdrops[i].clone());
             }
             F::MenuScale => {
                 self.menu_scale = cycle_slice(&MenuScale::MENU_ORDER, self.menu_scale, forward);

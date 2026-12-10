@@ -433,6 +433,7 @@ impl BackdropPass {
         blit_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         surface: (u32, u32),
+        hidden: Option<(f32, f32, f32, f32)>,
     ) -> Option<&wgpu::BindGroup> {
         if !self.is_active() || surface.0 == 0 || surface.1 == 0 {
             return None;
@@ -483,16 +484,87 @@ impl BackdropPass {
             });
             pass.set_pipeline(&state.pipeline);
             pass.set_bind_group(0, &state.uniform_group, &[]);
-            pass.draw(0..3, 0..1);
+            // What a monitor covers is never seen: draw only the four
+            // bands around it (left, right, above, below), so the shader
+            // does not run for the pixels in the middle.
+            let bands = visible_bands(state.size, surface, hidden);
+            for (x, y, bw, bh) in bands {
+                pass.set_scissor_rect(x, y, bw, bh);
+                pass.draw(0..3, 0..1);
+            }
         }
         let _ = &state.texture;
         Some(&state.blit_group)
     }
 }
 
+/// The parts of an offscreen texture of `size` pixels that must be drawn
+/// when `hidden` (a rect in `surface` pixels) is covered by something
+/// opaque: up to four bands around it, or the whole texture without one.
+/// Rects are x, y, width, height in texture pixels, none empty.
+fn visible_bands(
+    size: (u32, u32),
+    surface: (u32, u32),
+    hidden: Option<(f32, f32, f32, f32)>,
+) -> Vec<(u32, u32, u32, u32)> {
+    let whole = vec![(0, 0, size.0, size.1)];
+    let Some((hx, hy, hw, hh)) = hidden else {
+        return whole;
+    };
+    if surface.0 == 0 || surface.1 == 0 || hw <= 0.0 || hh <= 0.0 {
+        return whole;
+    }
+    let (kx, ky) = (
+        size.0 as f32 / surface.0 as f32,
+        size.1 as f32 / surface.1 as f32,
+    );
+    // Round the covered box inwards: a pixel half covered is still drawn.
+    let x0 = ((hx * kx).ceil().max(0.0) as u32).min(size.0);
+    let y0 = ((hy * ky).ceil().max(0.0) as u32).min(size.1);
+    let x1 = (((hx + hw) * kx).floor().max(0.0) as u32).min(size.0);
+    let y1 = (((hy + hh) * ky).floor().max(0.0) as u32).min(size.1);
+    if x1 <= x0 || y1 <= y0 {
+        return whole;
+    }
+    let mut bands = Vec::new();
+    if x0 > 0 {
+        bands.push((0, 0, x0, size.1));
+    }
+    if x1 < size.0 {
+        bands.push((x1, 0, size.0 - x1, size.1));
+    }
+    if y0 > 0 {
+        bands.push((x0, 0, x1 - x0, y0));
+    }
+    if y1 < size.1 {
+        bands.push((x0, y1, x1 - x0, size.1 - y1));
+    }
+    bands
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_covered_middle_leaves_four_bands() {
+        let bands = visible_bands((1000, 500), (1000, 500), Some((200.0, 50.0, 600.0, 400.0)));
+        assert_eq!(
+            bands,
+            [(0, 0, 200, 500), (800, 0, 200, 500), (200, 0, 600, 50), (200, 450, 600, 50)]
+        );
+        // No cover, or a cover outside the surface: the whole texture.
+        assert_eq!(visible_bands((1000, 500), (1000, 500), None), [(0, 0, 1000, 500)]);
+        assert_eq!(
+            visible_bands((1000, 500), (1000, 500), Some((2000.0, 0.0, 10.0, 10.0))),
+            [(0, 0, 1000, 500)]
+        );
+        // A smaller texture scales the cover with it.
+        assert_eq!(
+            visible_bands((500, 250), (1000, 500), Some((0.0, 0.0, 1000.0, 400.0))),
+            [(0, 200, 500, 50)]
+        );
+    }
 
     #[test]
     fn the_builtin_backdrops_validate() {

@@ -973,6 +973,9 @@ pub struct MachineSetup {
     /// The bare monitors found in the library, scanned when the screen
     /// opens (the "Monitor only" row steps through them).
     scene_devices: Vec<PathBuf>,
+    /// The backdrop shaders found next to the library (and the configured
+    /// one); the "Scene backdrop" row steps through Off and these.
+    scene_backdrops: Vec<String>,
     /// The whole-window bezels found in the library (the "Fullscreen
     /// bezel" row).
     scene_themes: Vec<PathBuf>,

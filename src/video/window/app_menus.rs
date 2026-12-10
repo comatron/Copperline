@@ -116,6 +116,10 @@ impl App {
         let (scene_monitors, scene_themes) = self.scene_menu_entries();
         let scene_backdrop = crate::config::scene_backdrop();
         let scene_backdrop_offer = crate::config::scene_backdrop_offer();
+        let scene_backdrop_choices = crate::config::scene_backdrop_choices(
+            crate::config::scene_library().as_deref(),
+            scene_backdrop.as_deref(),
+        );
         let state = MenuState {
             player: crate::video::player_profile(),
             player_save_states: crate::video::player_save_states(),
@@ -180,6 +184,7 @@ impl App {
             scene_available: crate::config::scene_path().is_some(),
             scene_backdrop: scene_backdrop.as_deref(),
             scene_backdrop_offer: scene_backdrop_offer.as_deref(),
+            scene_backdrop_choices: &scene_backdrop_choices,
             scene_library: crate::config::scene_library().is_some(),
             scene_monitors: &scene_monitors,
             scene_themes: &scene_themes,
@@ -434,6 +439,23 @@ impl App {
                     super::scene::SceneKind::Theme
                 };
                 self.select_scene(kind, index);
+            }
+            A::SelectSceneBackdrop(index) => {
+                let choices = crate::config::scene_backdrop_choices(
+                    crate::config::scene_library().as_deref(),
+                    crate::config::scene_backdrop().as_deref(),
+                );
+                let Some(spec) = choices.get(index).cloned() else {
+                    return;
+                };
+                let label = crate::config::scene_backdrop_label(&spec);
+                crate::config::set_scene_backdrop(Some(spec));
+                if let Err(msg) = self.reload_scene() {
+                    self.show_osd(format!("Scene: {msg}"));
+                } else {
+                    self.show_osd(format!("Scene backdrop: {label}"));
+                }
+                self.request_redraw();
             }
             A::SetSceneBackdrop(on) => {
                 let spec = on.then(crate::config::scene_backdrop_offer).flatten();

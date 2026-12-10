@@ -448,6 +448,10 @@ impl MachineSetup {
             scene_backdrop: cfg.scene_backdrop.clone(),
             scene_library: cfg.scene_library.clone(),
             scene_devices: scene_files(cfg.scene_library.as_deref(), true),
+            scene_backdrops: crate::config::scene_backdrop_choices(
+                crate::config::resolve_scene_library(cfg.scene_library.clone()).as_deref(),
+                cfg.scene_backdrop.as_deref(),
+            ),
             scene_themes: scene_files(cfg.scene_library.as_deref(), false),
             perf_overlay: cfg.perf_overlay,
             vsync: cfg.vsync,

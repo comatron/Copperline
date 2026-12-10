@@ -192,6 +192,37 @@ pub fn scene_backdrop_label(spec: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The backdrop shaders to choose from: every `backdrop-*.wgsl` (or
+/// `backdrop_*.wgsl`) in the scene library folder, by name, plus `current`
+/// when it names a shader that lives elsewhere. Each is the path as a
+/// `scene_backdrop` value.
+pub fn scene_backdrop_choices(library: Option<&std::path::Path>, current: Option<&str>) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    if let Some(dir) = library {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_lowercase())
+                else {
+                    continue;
+                };
+                let shader = name.ends_with(".wgsl")
+                    && (name.starts_with("backdrop-") || name.starts_with("backdrop_"));
+                if shader && path.is_file() {
+                    found.push(path.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    found.sort_by_key(|p| p.to_lowercase());
+    if let Some(cur) = current {
+        if !found.iter().any(|p| p.eq_ignore_ascii_case(cur)) {
+            found.push(cur.to_string());
+        }
+    }
+    found
+}
+
 pub fn set_scene_backdrop(spec: Option<String>) {
     if spec.is_some() {
         *SCENE_BACKDROP_OFFER
