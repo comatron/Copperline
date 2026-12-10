@@ -476,6 +476,7 @@ impl MachineSetup {
             floppy_sounds: cfg.audio.floppy_sounds,
             floppy_volume: cfg.audio.floppy_sounds_volume,
             floppy_sounds_set: cfg.audio.floppy_sounds_set.clone(),
+            floppy_sounds_home: sound_set_home(cfg.audio.floppy_sounds_set.as_deref()),
             power_on: cfg.emulation.power_on,
             auto_launch: cfg.emulation.auto_launch,
             pacing_budget: cfg.emulation.pacing_budget,

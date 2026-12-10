@@ -4809,6 +4809,7 @@ fn build_machine_inner(
     paula
         .drive_sounds_mut()
         .set_volume_percent(cfg.audio.floppy_sounds_volume);
+    paula.set_output_volume_percent(crate::config::DEFAULT_OUTPUT_VOLUME_PERCENT);
     if cfg.audio.floppy_sounds {
         fit_drive_sample_set(
             paula.drive_sounds_mut(),

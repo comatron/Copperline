@@ -175,7 +175,8 @@ pub fn scene_backdrop_offer() -> Option<String> {
 }
 
 /// A short name for a backdrop spec: the file name of a shader without its
-/// extension and a leading `backdrop-`/`backdrop_`, first letter capital.
+/// extension and a leading `backdrop-`/`backdrop_`, in words with capitals
+/// (`backdrop-cabin-bright.wgsl` is "Cabin Bright").
 pub fn scene_backdrop_label(spec: &str) -> String {
     let stem = std::path::Path::new(spec)
         .file_stem()
@@ -185,11 +186,18 @@ pub fn scene_backdrop_label(spec: &str) -> String {
         .strip_prefix("backdrop-")
         .or_else(|| lower.strip_prefix("backdrop_"))
         .unwrap_or(&lower);
-    let mut chars = short.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
-        .unwrap_or_default()
+    short
+        .split(['-', '_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            chars
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The backdrop shaders to choose from: every `backdrop-*.wgsl` (or

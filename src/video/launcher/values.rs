@@ -765,9 +765,10 @@ impl MachineSetup {
             F::FloppySoundSet => {
                 // Re-read on each step, like the audio outputs, so a set
                 // dropped into the folder since the screen opened appears.
-                let installed = crate::paths::floppy_sounds_dir()
-                    .map(|dir| crate::drive_sounds::sample_set::list_sets(&dir))
-                    .unwrap_or_default();
+                if let Some(home) = sound_set_home(self.floppy_sounds_set.as_deref()) {
+                    self.floppy_sounds_home = Some(home);
+                }
+                let installed = sound_set_choices(self.floppy_sounds_home.as_deref());
                 self.floppy_sounds_set =
                     cycle_sound_set(&installed, self.floppy_sounds_set.take(), forward);
             }

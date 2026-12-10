@@ -1018,6 +1018,10 @@ pub struct MachineSetup {
     /// A WinUAE-format drive sample set ([audio] floppy_sounds_set): a set
     /// name in the floppy sounds folder or a path. `None` synthesizes.
     floppy_sounds_set: Option<String>,
+    /// The folder the configured set came from when it is not the host's own
+    /// `Floppy Sounds` folder: the picker lists its sets too, so stepping to
+    /// "None" and on does not lose them.
+    floppy_sounds_home: Option<PathBuf>,
     power_on: bool,
     auto_launch: bool,
     pacing_budget: PacingBudget,
@@ -1298,6 +1302,7 @@ impl MachineSetup {
         self.floppy_sounds = base.audio.floppy_sounds;
         self.floppy_volume = base.audio.floppy_sounds_volume;
         self.floppy_sounds_set = base.audio.floppy_sounds_set.clone();
+        self.floppy_sounds_home = sound_set_home(self.floppy_sounds_set.as_deref());
         self.power_on = base.emulation.power_on;
         self.auto_launch = base.emulation.auto_launch;
         self.pacing_budget = base.emulation.pacing_budget;
@@ -6340,6 +6345,29 @@ fn cycle_slice<T: Copy + PartialEq>(items: &[T], current: T, forward: bool) -> T
     items[next]
 }
 
+/// The folder a configured set lives in, if it is not the host's own
+/// `Floppy Sounds` folder (a bare name is always in that one).
+fn sound_set_home(value: Option<&str>) -> Option<PathBuf> {
+    let (dir, _) = crate::drive_sounds::sample_set::locate(value?).ok()?;
+    (Some(&dir) != crate::paths::floppy_sounds_dir().as_ref()).then_some(dir)
+}
+
+/// The sets the picker offers: every one in the host's `Floppy Sounds`
+/// folder by name, then every one in `home` (where the configured set came
+/// from) as a path.
+fn sound_set_choices(home: Option<&Path>) -> Vec<String> {
+    use crate::drive_sounds::sample_set::list_sets;
+    let mut choices = crate::paths::floppy_sounds_dir()
+        .map(|dir| list_sets(&dir))
+        .unwrap_or_default();
+    if let Some(home) = home {
+        for name in list_sets(home) {
+            choices.push(home.join(name).to_string_lossy().into_owned());
+        }
+    }
+    choices
+}
+
 /// Step the floppy sound set through "None (silent)" (`None`), then each set
 /// installed in the floppy sounds folder. A set the configuration names
 /// that is not among them -- a path, or one since removed -- keeps a place
@@ -6348,9 +6376,11 @@ fn cycle_sound_set(installed: &[String], current: Option<String>, forward: bool)
     let mut options: Vec<Option<String>> = std::iter::once(None)
         .chain(installed.iter().cloned().map(Some))
         .collect();
+    // Slash and case do not tell two spellings of one path apart.
+    let norm = |s: &str| s.trim().replace('/', "\\").to_lowercase();
     let same = |a: &Option<String>, b: &Option<String>| match (a, b) {
         (None, None) => true,
-        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        (Some(a), Some(b)) => norm(a) == norm(b),
         _ => false,
     };
     let idx = match options.iter().position(|option| same(option, &current)) {

@@ -6830,3 +6830,30 @@ fn scene_library_survives_the_launcher_round_trip() {
     let plain = MachineSetup::default();
     assert_eq!(plain.to_raw().display.scene_library, None);
 }
+
+#[test]
+fn the_sound_set_picker_keeps_the_sets_of_the_configured_folder() {
+    let dir = std::env::temp_dir().join(format!("cl-sound-sets-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["drive_click_A500.wav", "drive_click_A500Real.wav"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    let choices = sound_set_choices(Some(&dir));
+    let real = dir.join("A500Real").to_string_lossy().into_owned();
+    assert!(choices.contains(&real), "{choices:?}");
+    // Stepping from the configured set to "None" and on reaches the sets
+    // again: they no longer vanish once the path itself is gone.
+    let mut current = Some(real.clone());
+    let mut seen_none = false;
+    let mut seen_set_after_none = false;
+    for _ in 0..choices.len() + 2 {
+        current = cycle_sound_set(&choices, current.take(), true);
+        if current.is_none() {
+            seen_none = true;
+        } else if seen_none {
+            seen_set_after_none = true;
+        }
+    }
+    assert!(seen_none && seen_set_after_none);
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -7246,3 +7246,13 @@ fn buster_rejects_unreachable_boards_and_accepts_supported_upgrades() -> Result<
         .contains("6 physical Zorro cards in 5 expansion slots"));
     Ok(())
 }
+
+#[test]
+fn a_backdrop_label_is_its_file_name_in_words() {
+    assert_eq!(
+        scene_backdrop_label("backdrop-cabin-bright.wgsl"),
+        "Cabin Bright"
+    );
+    assert_eq!(scene_backdrop_label("backdrop_stars.wgsl"), "Stars");
+    assert_eq!(scene_backdrop_label("night.wgsl"), "Night");
+}

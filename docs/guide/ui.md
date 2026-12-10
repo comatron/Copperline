@@ -172,8 +172,9 @@ second button closes the inspector in front.
 ## Status bar
 
 The status bar is a 44-pixel strip below the display. `Cmd+Shift+F` /
-`Alt+Shift+F` or *Video Settings -> Status Bar* hides it entirely. From
-left to right it holds:
+`Alt+Shift+F` or *Video Settings -> Status Bar* hides it entirely; the
+middle-click that releases a captured mouse (`middle_click_release`) brings a
+hidden bar back. From left to right it holds:
 
 - **LED block.** PWR and FDD always. The FDD LED lights while any
   drive's motor is running; each drive's own LED is on its disk button

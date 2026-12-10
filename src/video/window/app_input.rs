@@ -32,6 +32,11 @@ impl App {
         } else {
             self.set_mouse_captured(false);
         }
+        // The release is also the way back to the controls: a hidden status
+        // bar comes back, and stays until it is hidden again by hand.
+        if crate::video::status_bar_hidden() {
+            self.toggle_status_bar();
+        }
         true
     }
 

@@ -36,6 +36,10 @@ const AURORA_WGSL: &str = include_str!("shaders/backdrop_aurora.wgsl");
 /// Offscreen renders per second at most.
 const MAX_FPS: f32 = 30.0;
 
+/// The most a shader may ask for with `// backdrop-fps: N`: fast movement
+/// (a bouncing ball) looks stepped at 30.
+const MAX_FPS_CEILING: f32 = 60.0;
+
 /// Width of the offscreen texture in pixels; the height follows the
 /// surface's aspect. A backdrop is soft by nature.
 const WIDTH: u32 = 960;
@@ -59,14 +63,18 @@ const MAX_SHADER_BYTES: u64 = 1024 * 1024;
 
 /// What a `scene_backdrop` value resolves to: the shader and, optionally,
 /// the picture it draws on.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct BackdropSource {
     pub(super) wgsl: String,
     pub(super) image: Option<PathBuf>,
-    /// Render the offscreen texture as sharp as the surface (up to
-    /// [`SHARP_WIDTH`]): a shader with a picture always is, any other asks
-    /// with a `// backdrop-sharp` line near the top.
-    pub(super) sharp: bool,
+    /// Width of the offscreen texture, at most (the height follows the
+    /// surface): the soft [`WIDTH`], or for a sharp backdrop -- one with a
+    /// picture, or one marked `// backdrop-sharp` -- up to [`SHARP_WIDTH`],
+    /// and never wider than its own picture.
+    pub(super) width: u32,
+    /// Offscreen renders per second at most: [`MAX_FPS`], or what a
+    /// `// backdrop-fps: N` line asks for (up to [`MAX_FPS_CEILING`]).
+    pub(super) fps: f32,
 }
 
 /// The file named by a `// backdrop-image: FILE` line in the first few
@@ -76,6 +84,15 @@ fn image_directive(src: &str) -> Option<&str> {
         let rest = line.trim().strip_prefix("//")?.trim_start();
         let name = rest.strip_prefix("backdrop-image:")?.trim();
         (!name.is_empty()).then_some(name)
+    })
+}
+
+/// The rate named by a `// backdrop-fps: N` line, if any.
+fn fps_directive(src: &str) -> Option<f32> {
+    src.lines().take(DIRECTIVE_LINES).find_map(|line| {
+        let rest = line.trim().strip_prefix("//")?.trim_start();
+        let n: f32 = rest.strip_prefix("backdrop-fps:")?.trim().parse().ok()?;
+        n.is_finite().then_some(n.clamp(5.0, MAX_FPS_CEILING))
     })
 }
 
@@ -96,7 +113,8 @@ pub(super) fn source_for(spec: &str) -> Result<BackdropSource, String> {
     let builtin = |wgsl: &str| BackdropSource {
         wgsl: wgsl.to_string(),
         image: None,
-        sharp: false,
+        width: WIDTH,
+        fps: MAX_FPS,
     };
     match spec.to_ascii_lowercase().as_str() {
         "bokeh" => return Ok(builtin(BOKEH_WGSL)),
@@ -145,11 +163,23 @@ pub(super) fn source_for(spec: &str) -> Result<BackdropSource, String> {
             Some(img)
         }
     };
-    let sharp = image.is_some() || sharp_directive(&src);
+    let mut width = WIDTH;
+    if image.is_some() || sharp_directive(&src) {
+        width = SHARP_WIDTH;
+        // A picture is never shown wider than it is: no gain in more pixels.
+        if let Some((w, _)) = image
+            .as_deref()
+            .and_then(|img| image::image_dimensions(img).ok())
+        {
+            width = width.min(w.max(WIDTH));
+        }
+    }
+    let fps = fps_directive(&src).unwrap_or(MAX_FPS);
     Ok(BackdropSource {
         wgsl: src,
         image,
-        sharp,
+        width,
+        fps,
     })
 }
 
@@ -178,8 +208,7 @@ pub(super) struct BackdropPass {
 /// Offscreen size for a surface: [`WIDTH`] across ([`SHARP_WIDTH`] for a
 /// backdrop with a picture), never wider than the surface, the height
 /// keeping the surface's aspect.
-fn offscreen_size(surface: (u32, u32), sharp: bool) -> (u32, u32) {
-    let cap = if sharp { SHARP_WIDTH } else { WIDTH };
+fn offscreen_size(surface: (u32, u32), cap: u32) -> (u32, u32) {
     let w = cap.min(surface.0).max(1);
     let h = ((u64::from(w) * u64::from(surface.1)) / u64::from(surface.0.max(1))).max(1) as u32;
     (w, h)
@@ -279,7 +308,7 @@ impl BackdropPass {
     ) -> Result<State, String> {
         let backdrop = self.source.as_ref().ok_or("no backdrop")?;
         let source = backdrop.wgsl.as_str();
-        let size = offscreen_size(surface, backdrop.sharp);
+        let size = offscreen_size(surface, backdrop.width);
         // The picture, decoded and uploaded before anything else can fail
         // on it. Downscaled to the offscreen width when it is larger, so a
         // 4K picture on a 1080p window is not sampled with aliasing.
@@ -458,7 +487,11 @@ impl BackdropPass {
         if !self.is_active() || surface.0 == 0 || surface.1 == 0 {
             return None;
         }
-        let wanted = offscreen_size(surface, self.source.as_ref().is_some_and(|s| s.sharp));
+        let (cap, fps) = self
+            .source
+            .as_ref()
+            .map_or((WIDTH, MAX_FPS), |s| (s.width, s.fps));
+        let wanted = offscreen_size(surface, cap);
         if self.state.as_ref().is_some_and(|s| s.size != wanted) {
             self.state = None;
         }
@@ -477,7 +510,7 @@ impl BackdropPass {
         let state = self.state.as_mut()?;
         let due = state
             .last_render
-            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs_f32(1.0 / MAX_FPS));
+            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs_f32(0.85 / fps));
         if due {
             state.last_render = Some(now);
             let (w, h) = state.size;
@@ -631,21 +664,30 @@ mod tests {
 
     #[test]
     fn the_offscreen_follows_the_surface_aspect_and_never_exceeds_it() {
-        assert_eq!(offscreen_size((1920, 1080), false), (960, 540));
-        assert_eq!(offscreen_size((3840, 2160), false), (960, 540));
-        assert_eq!(offscreen_size((1000, 1000), false), (960, 960));
+        assert_eq!(offscreen_size((1920, 1080), WIDTH), (960, 540));
+        assert_eq!(offscreen_size((3840, 2160), WIDTH), (960, 540));
+        assert_eq!(offscreen_size((1000, 1000), WIDTH), (960, 960));
         // A surface narrower than the cap is not upscaled.
-        assert_eq!(offscreen_size((400, 300), false), (400, 300));
-        assert_eq!(offscreen_size((0, 0), false), (1, 1));
+        assert_eq!(offscreen_size((400, 300), WIDTH), (400, 300));
+        assert_eq!(offscreen_size((0, 0), WIDTH), (1, 1));
     }
 
     #[test]
     fn a_backdrop_with_a_picture_renders_as_sharp_as_the_surface() {
-        assert_eq!(offscreen_size((1920, 1080), true), (1920, 1080));
-        assert_eq!(offscreen_size((1600, 900), true), (1600, 900));
-        assert_eq!(offscreen_size((3840, 2160), true), (1920, 1080));
+        assert_eq!(offscreen_size((1920, 1080), SHARP_WIDTH), (1920, 1080));
+        assert_eq!(offscreen_size((1600, 900), SHARP_WIDTH), (1600, 900));
+        assert_eq!(offscreen_size((3840, 2160), SHARP_WIDTH), (1920, 1080));
         // Wider than 4K is capped, keeping the aspect.
-        assert_eq!(offscreen_size((7680, 4320), true), (1920, 1080));
+        assert_eq!(offscreen_size((7680, 4320), SHARP_WIDTH), (1920, 1080));
+    }
+
+    #[test]
+    fn the_fps_directive_is_read_and_capped() {
+        assert_eq!(fps_directive("// backdrop-fps: 60\nfn a() {}"), Some(60.0));
+        assert_eq!(fps_directive("// backdrop-fps: 240\n"), Some(60.0));
+        assert_eq!(fps_directive("// backdrop-fps: 1\n"), Some(5.0));
+        assert_eq!(fps_directive("// backdrop-fps: fast\n"), None);
+        assert_eq!(fps_directive("fn a() {}\n"), None);
     }
 
     #[test]

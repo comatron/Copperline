@@ -2141,11 +2141,19 @@ pub struct AudioConfig {
     pub asio_sample_rate: u32,
 }
 
+/// Drive sounds start at a quarter of Paula's level: a mechanism in the
+/// background, not an instrument.
+pub const DEFAULT_FLOPPY_SOUNDS_VOLUME: u8 = 25;
+
+/// The host output volume a machine starts at (the status bar's slider), in
+/// percent. Full scale is loud on most outputs.
+pub const DEFAULT_OUTPUT_VOLUME_PERCENT: u8 = 70;
+
 impl Default for AudioConfig {
     fn default() -> Self {
         Self {
             floppy_sounds: true,
-            floppy_sounds_volume: 100,
+            floppy_sounds_volume: DEFAULT_FLOPPY_SOUNDS_VOLUME,
             floppy_sounds_set: None,
             output_device: None,
             output_enabled: true,

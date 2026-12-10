@@ -1758,7 +1758,9 @@ backdrop starts and reaches the shader as
 sampler at `@group(0) @binding(2)`; sampled values are linear. A backdrop
 with a picture renders as wide as the window (up to 1920 pixels) instead of
 the soft 960, still at most 30 times a second (a shader without a picture can
-ask for the same with a `// backdrop-sharp` line in its first 40 lines), and a picture wider than that
+ask for the same with a `// backdrop-sharp` line in its first 40 lines; a picture
+is never rendered wider than it is, and `// backdrop-fps: 60` raises the rate
+for fast movement), and a picture wider than that
 is scaled down once when it loads. This is the cheap way to get a rich,
 sharp background: the picture does the looks, and the shader only animates
 the few parts that should move (a fire, candles, snow). A missing or
@@ -2055,7 +2057,7 @@ shader never fails the config, and never stops the machine from running.
 ```toml
 [audio]
 floppy_sounds = true        # drive sounds on/off; the sounds come from the set below
-floppy_sounds_volume = 100  # 0-100, relative to Paula's output
+floppy_sounds_volume = 25   # 0-100, relative to Paula's output (default 25)
 # floppy_sounds_set = "A500"  # a WinUAE/FS-UAE sample set; without one the drives are silent
 # output_device = "..."     # host output device (substring); omit = system default
 # output_enabled = true     # false = no sound (GUI "Disabled"); --audio/--noaudio still win
@@ -2110,7 +2112,7 @@ first is the click for stepping onto cylinder 0, the next for cylinder 1, and
 so on, the last standing in for any cylinder past the count. The motor and
 click sounds of a drive are averaged together, as are several drives
 sounding at once, and 16-bit full scale is mixed at the same level as CD
-audio; `floppy_sounds_volume` still scales the result. The files are read
+audio; `floppy_sounds_volume` (default 25) still scales the result. The host output volume (the status bar's slider) starts at 70%. The files are read
 when the machine starts. A set that is missing or unreadable logs a warning
 and leaves the drives silent, rather than failing the configuration. Which set is playing is a host preference, not machine state:
 save states, input replays and netplay are unaffected by it, and two netplay
