@@ -52,11 +52,11 @@ pub(super) struct Mip {
 
 /// The artwork found under a `scene_library` folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Library {
+pub(crate) struct Library {
     /// Bare monitors, in name order.
-    pub(super) devices: Vec<PathBuf>,
+    pub(crate) devices: Vec<PathBuf>,
     /// Whole-window scenes, in name order.
-    pub(super) themes: Vec<PathBuf>,
+    pub(crate) themes: Vec<PathBuf>,
 }
 
 impl Library {
@@ -77,14 +77,47 @@ const SCAN_DEPTH: usize = 8;
 /// (or any PNG straight inside the folder) below a folder called `scenes`
 /// or `themes`; the folder names match in any case. The pack's generic
 /// empty `Bezel` device is left out.
-pub(super) fn scan_library(root: &Path) -> Library {
+pub(crate) fn scan_library(root: &Path) -> Library {
     let mut lib = Library::default();
     walk(root, 0, None, &mut lib);
     lib.devices
         .sort_by_key(|p| p.to_string_lossy().to_lowercase());
     lib.themes
         .sort_by_key(|p| p.to_string_lossy().to_lowercase());
+    // The pack ships each flat scene twice, as `Name.png` and `Name
+    // flat.png`; keep the explicit one so the list has no twins.
+    drop_unsuffixed_twins(&mut lib.devices);
+    drop_unsuffixed_twins(&mut lib.themes);
     lib
+}
+
+/// Remove `Name.png` when `Name flat.png` sits beside it.
+fn drop_unsuffixed_twins(list: &mut Vec<PathBuf>) {
+    let have: std::collections::HashSet<String> = list
+        .iter()
+        .map(|p| p.to_string_lossy().to_lowercase())
+        .collect();
+    list.retain(|p| {
+        let (Some(dir), Some(stem)) = (p.parent(), p.file_stem()) else {
+            return true;
+        };
+        let twin = dir.join(format!("{} flat.png", stem.to_string_lossy()));
+        !have.contains(&twin.to_string_lossy().to_lowercase())
+    });
+}
+
+/// Split a library name into the machine and its look: `Amiga 500 curved`
+/// is (`Amiga 500`, `Curved`); a name without a trailing `curved`/`flat`
+/// has no look.
+pub(crate) fn split_variant(name: &str) -> (String, Option<String>) {
+    let lower = name.to_lowercase();
+    for (suffix, label) in [(" curved", "Curved"), (" flat", "Flat")] {
+        if lower.ends_with(suffix) {
+            let cut = name.len() - suffix.len();
+            return (name[..cut].trim_end().to_string(), Some(label.to_string()));
+        }
+    }
+    (name.to_string(), None)
 }
 
 fn walk(dir: &Path, depth: usize, within: Option<SceneKind>, lib: &mut Library) {
@@ -130,7 +163,7 @@ fn walk(dir: &Path, depth: usize, within: Option<SceneKind>, lib: &mut Library) 
 
 /// What to call a library entry on screen: the folder that holds its
 /// `assets` folder (`Commodore_C1084`), else the file's own name.
-pub(super) fn display_name(path: &Path) -> String {
+pub(crate) fn display_name(path: &Path) -> String {
     let assets = path.parent().filter(|p| {
         p.file_name()
             .is_some_and(|n| n.eq_ignore_ascii_case("assets"))
@@ -1026,6 +1059,32 @@ mod tests {
         let names = |v: &[PathBuf]| v.iter().map(|p| display_name(p)).collect::<Vec<_>>();
         assert_eq!(names(&lib.devices), ["Amiga_A", "Commodore_C1084"]);
         assert_eq!(names(&lib.themes), ["Room_A", "Room_B"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn flat_twins_are_dropped_and_looks_are_split_off() {
+        let root = std::env::temp_dir().join(format!("copperline-twin-{}", std::process::id()));
+        let touch = |rel: &str| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("dirs");
+            std::fs::write(&p, b"x").expect("write");
+        };
+        touch("scenes/Amiga 500.png");
+        touch("scenes/Amiga 500 flat.png");
+        touch("scenes/Amiga 500 curved.png");
+        touch("scenes/Wall Neon Smoke.png");
+        let lib = scan_library(&root);
+        let names = |v: &[PathBuf]| v.iter().map(|p| display_name(p)).collect::<Vec<_>>();
+        assert_eq!(
+            names(&lib.themes),
+            ["Amiga 500 curved", "Amiga 500 flat", "Wall Neon Smoke"]
+        );
+        assert_eq!(
+            split_variant("Amiga 500 Plus curved"),
+            ("Amiga 500 Plus".to_string(), Some("Curved".to_string()))
+        );
+        assert_eq!(split_variant("Wall Neon Smoke"), ("Wall Neon Smoke".to_string(), None));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

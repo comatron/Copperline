@@ -113,6 +113,7 @@ impl App {
             Vec::new()
         };
         let cd_host_drive = self.emu.bus().cd_host_drive().map(str::to_string);
+        let (scene_monitors, scene_themes) = self.scene_menu_entries();
         let scene_backdrop = crate::config::scene_backdrop();
         let scene_backdrop_offer = crate::config::scene_backdrop_offer();
         let state = MenuState {
@@ -180,6 +181,8 @@ impl App {
             scene_backdrop: scene_backdrop.as_deref(),
             scene_backdrop_offer: scene_backdrop_offer.as_deref(),
             scene_library: crate::config::scene_library().is_some(),
+            scene_monitors: &scene_monitors,
+            scene_themes: &scene_themes,
             tint: self.tint,
             menu_scale: crate::video::menu_scale(),
             floppy_speed: self.emu.bus().floppy.speed_percent(),
@@ -423,6 +426,14 @@ impl App {
                     super::scene::SceneKind::Theme
                 };
                 self.cycle_scene(kind, i32::from(step));
+            }
+            A::SceneSelect(monitors, index) => {
+                let kind = if monitors {
+                    super::scene::SceneKind::Device
+                } else {
+                    super::scene::SceneKind::Theme
+                };
+                self.select_scene(kind, index);
             }
             A::SetSceneBackdrop(on) => {
                 let spec = on.then(crate::config::scene_backdrop_offer).flatten();

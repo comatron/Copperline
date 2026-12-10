@@ -1729,7 +1729,7 @@ step back and forward through the monitors, **Alt+Up** and **Alt+Down**
 through the whole-window themes, and the bezel switches to the scene on the
 first press; the name and position show on the screen. The Amiga never sees
 these chords. A `devices` or `scenes` folder may simply hold the PNG files
-side by side; the file names are what is shown. The same steps are in *Video Settings -> Monitor Bezel* (*Next Monitor*, *Previous Monitor*, *Next Theme*, *Previous Theme*).
+side by side; the file names are what is shown. The library is also listed in *Video Settings -> Monitor Bezel* as two groups, *Monitor Only* and *Fullscreen Bezel* (a machine with a flat and a curved look opens a short list), and in the launcher's Display tab as *Scene: monitor only* and *Scene: fullscreen*. There is one scene image, so a monitor and a fullscreen bezel are never shown together. A `Name flat.png` next to a `Name.png` hides the latter, the pack's identical twin.
 
 A *monitor* has no see-through screen, only an opaque placeholder where the
 tube is. Copperline finds that flat-coloured area, cuts it out, fits the
@@ -1738,7 +1738,7 @@ picture into it at 4:3 and puts the monitor on the animated backdrop
 and is not drawn on one. The scene covers the window above the panel band; the status bar and the
 on-screen keyboard sit centred on the bottom edge of the window.
 
-Both settings are also in the menus: the launcher's Video tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
+Both settings are also in the menus: the launcher's Display tab has *Scene image* (Browse/Clear; choosing one switches the bezel to Scene) and *Scene backdrop*, and the in-game menu's *Video Settings > Monitor Bezel* lists *Scene*, *Scene Image...* and *Scene Backdrop*.
 
 `scene_backdrop` (the path of a `.wgsl` file) puts a
 slow, cheap animated light behind a `bezel = "scene"` image, visible wherever

@@ -637,6 +637,8 @@ pub enum LauncherField {
     ShaderStrength,
     Bezel,
     Scene,
+    SceneMonitor,
+    SceneTheme,
     SceneBackdrop,
     PerfOverlay,
     Vsync,
@@ -1240,10 +1242,8 @@ pub(super) const SOUND_ROWS: [Row; 1] = [row(F::Toccata, "  Toccata", Cycle)];
 // The emulated picture, in signal order -- what the monitor is fed and how
 // it is drawn -- with the shader pair last, since strength greys off the
 // shader. The host window's own settings are DISPLAY_ROWS.
-pub(super) const VIDEO_ROWS: [Row; 12] = [
+pub(super) const VIDEO_ROWS: [Row; 10] = [
     row(F::Bezel, "Monitor bezel", Cycle),
-    row(F::Scene, "  Scene image", PathRow),
-    row(F::SceneBackdrop, "  Scene backdrop", Cycle),
     row(F::Overscan, "Overscan", Cycle),
     row(F::PixelAspect, "Pixel aspect", Cycle),
     row(F::Scaling, "Scaling", Cycle),
@@ -1256,7 +1256,7 @@ pub(super) const VIDEO_ROWS: [Row; 12] = [
 ];
 
 // The host window and its furniture, as distinct from the picture inside it.
-pub(super) const DISPLAY_ROWS: [Row; 8] = [
+pub(super) const DISPLAY_ROWS: [Row; 12] = [
     row(F::StartFullscreen, "Start fullscreen", Cycle),
     row(F::HostMonitor, "Host monitor", Cycle),
     row(F::WindowPosition, "Window position", RowKind::Text),
@@ -1265,6 +1265,14 @@ pub(super) const DISPLAY_ROWS: [Row; 8] = [
     row(F::PerfOverlay, "Perf overlay", Cycle),
     row(F::Vsync, "VSync", Cycle),
     row(F::MenuScale, "Menu size", Cycle),
+    // The scene behind the picture, when "Monitor bezel" is Scene. One
+    // image serves both rows, so a monitor and a fullscreen bezel are
+    // never chosen together; the backdrop shader runs behind a monitor
+    // only.
+    row(F::SceneMonitor, "Scene: monitor only", Cycle),
+    row(F::SceneTheme, "Scene: fullscreen", Cycle),
+    row(F::Scene, "Scene image", PathRow),
+    row(F::SceneBackdrop, "Scene backdrop", Cycle),
 ];
 pub(super) const AUDIO_ROWS: [Row; 7] = [
     row(F::AudioDevice, "Audio output", Cycle),

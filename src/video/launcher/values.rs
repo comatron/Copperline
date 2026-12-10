@@ -217,6 +217,8 @@ impl MachineSetup {
                 .map(|[x, y]| format!("{x}, {y}"))
                 .unwrap_or_else(|| "Auto".to_string()),
             F::Bezel => self.bezel.menu_label().to_string(),
+            F::SceneMonitor => scene_entry_label(&self.scene_devices, self.scene.as_deref()),
+            F::SceneTheme => scene_entry_label(&self.scene_themes, self.scene.as_deref()),
             F::SceneBackdrop => match self.scene_backdrop.as_deref() {
                 None => "Off".to_string(),
                 Some(other) => crate::config::scene_backdrop_label(other),
@@ -772,6 +774,23 @@ impl MachineSetup {
             F::Overscan => self.overscan = cycle_slice(&OVERSCANS, self.overscan, forward),
             F::Tint => self.tint = cycle_slice(&TINTS, self.tint, forward),
             F::Bezel => self.bezel = cycle_slice(&BezelStyle::MENU_ORDER, self.bezel, forward),
+            // One scene image serves both rows, so a monitor and a
+            // whole-window bezel can never be chosen together: picking in
+            // one row replaces whatever the other showed.
+            F::SceneMonitor => {
+                if let Some(path) = step_scene(&self.scene_devices, self.scene.as_deref(), forward)
+                {
+                    self.scene = Some(path);
+                    self.bezel = crate::config::BezelStyle::Scene;
+                }
+            }
+            F::SceneTheme => {
+                if let Some(path) = step_scene(&self.scene_themes, self.scene.as_deref(), forward)
+                {
+                    self.scene = Some(path);
+                    self.bezel = crate::config::BezelStyle::Scene;
+                }
+            }
             F::SceneBackdrop => {
                 // Off, or the shader that was set last (the configured one).
                 self.scene_backdrop = match self.scene_backdrop {
@@ -1166,4 +1185,33 @@ impl MachineSetup {
             _ => {}
         }
     }
+}
+
+/// What a scene row shows: the name of the library entry the scene image
+/// is, or a dash while the image is not one of that row's kind.
+fn scene_entry_label(list: &[PathBuf], current: Option<&std::path::Path>) -> String {
+    if list.is_empty() {
+        return "none in library".to_string();
+    }
+    match current.and_then(|c| list.iter().find(|p| p.as_path() == c)) {
+        Some(path) => crate::video::window::scene::display_name(path),
+        None => "-".to_string(),
+    }
+}
+
+/// The library entry `forward` or back from the scene image; the first
+/// (or last) when the image is not one of the list.
+fn step_scene(list: &[PathBuf], current: Option<&std::path::Path>, forward: bool) -> Option<PathBuf> {
+    let n = list.len();
+    if n == 0 {
+        return None;
+    }
+    let at = current.and_then(|c| list.iter().position(|p| p.as_path() == c));
+    let next = match (at, forward) {
+        (Some(i), true) => (i + 1) % n,
+        (Some(i), false) => (i + n - 1) % n,
+        (None, true) => 0,
+        (None, false) => n - 1,
+    };
+    Some(list[next].clone())
 }

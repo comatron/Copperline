@@ -6809,3 +6809,21 @@ fn the_live_audio_lead_survives_run_and_save() {
     assert_eq!(setup.to_raw().audio.live_lead_ms, Some(80));
     assert_eq!(setup.build_config().unwrap().audio.live_lead_ms, 80);
 }
+
+#[test]
+fn scene_library_survives_the_launcher_round_trip() {
+    // Starting a machine from the launcher builds its configuration from
+    // the launcher's fields; the scene library must come through, or the
+    // monitor and bezel browsing is gone once the machine runs.
+    let raw = RawConfig::default();
+    let mut raw = raw;
+    raw.display.scene_library = Some("/data/amiga/scenes".to_string());
+    let setup = MachineSetup::from_raw(&raw).unwrap();
+    assert_eq!(
+        setup.to_raw().display.scene_library.as_deref(),
+        Some("/data/amiga/scenes")
+    );
+    // Nothing set, nothing written.
+    let plain = MachineSetup::default();
+    assert_eq!(plain.to_raw().display.scene_library, None);
+}

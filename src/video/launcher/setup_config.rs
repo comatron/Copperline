@@ -10,6 +10,22 @@ use super::*;
 /// silently dropped from both the started machine and the saved file (rewind
 /// and autofire once were). A key added to `RawConfig` belongs either in a
 /// `write_*_config` or here.
+/// The monitors (`devices`) or whole-window bezels (`themes`) in a scene
+/// library folder, in name order; empty without a library. The
+/// `COPPERLINE_SCENE_LIBRARY` override counts, like at run time.
+fn scene_files(library: Option<&std::path::Path>, devices: bool) -> Vec<PathBuf> {
+    let root = crate::config::resolve_scene_library(library.map(std::path::Path::to_path_buf));
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    let found = crate::video::window::scene::scan_library(&root);
+    if devices {
+        found.devices
+    } else {
+        found.themes
+    }
+}
+
 pub(super) fn carry_unowned_keys(src: &RawConfig, dst: &mut RawConfig) {
     dst.debug = src.debug.clone();
     dst.cpu.unimplemented = src.cpu.unimplemented.clone();
@@ -430,6 +446,9 @@ impl MachineSetup {
             bezel_stickers: cfg.bezel_stickers.clone(),
             scene: cfg.scene.clone(),
             scene_backdrop: cfg.scene_backdrop.clone(),
+            scene_library: cfg.scene_library.clone(),
+            scene_devices: scene_files(cfg.scene_library.as_deref(), true),
+            scene_themes: scene_files(cfg.scene_library.as_deref(), false),
             perf_overlay: cfg.perf_overlay,
             vsync: cfg.vsync,
             mt32_control_rom: cfg.serial.mt32_control_rom.clone(),
@@ -1049,6 +1068,9 @@ impl MachineSetup {
         }
         if self.scene != base.scene {
             raw.display.scene = self.scene.as_deref().map(path_string);
+        }
+        if self.scene_library != base.scene_library {
+            raw.display.scene_library = self.scene_library.as_deref().map(path_string);
         }
         if self.scene_backdrop != base.scene_backdrop {
             raw.display.scene_backdrop = self.scene_backdrop.clone();

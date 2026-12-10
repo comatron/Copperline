@@ -56,6 +56,8 @@ pub enum MenuAction {
     PickScene,
     /// Step through the scene library: `(monitors, step)`.
     SceneStep(bool, i8),
+    /// Show one library entry: `(monitors, index in the scanned list)`.
+    SceneSelect(bool, usize),
     /// The animated backdrop behind a scene: `None` off, else a built-in
     /// name ("bokeh", "aurora").
     SetSceneBackdrop(bool),
@@ -189,6 +191,19 @@ impl MenuAction {
 /// Which audio output a row selects. The host's device list is dynamic, so a
 /// row names one rather than holding an index that could go stale between the
 /// menu being built and a row being chosen.
+/// One scene library entry as the Bezel menu lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuScene {
+    /// The machine or monitor (`Amiga 500`).
+    pub name: String,
+    /// Its look (`Flat`, `Curved`), when the library has several.
+    pub look: Option<String>,
+    /// Index in the scanned list, which `SceneSelect` carries.
+    pub index: usize,
+    /// Whether this is the scene showing now.
+    pub current: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioOutputChoice {
     /// Whatever the host calls its default.
@@ -584,6 +599,9 @@ pub struct MenuState<'a> {
     pub scene_backdrop_offer: Option<&'a str>,
     /// Whether a scene library is configured: its browsing rows are shown.
     pub scene_library: bool,
+    /// The bare monitors in the library, and the whole-window bezels.
+    pub scene_monitors: &'a [MenuScene],
+    pub scene_themes: &'a [MenuScene],
     pub tint: Tint,
     /// How large the menu itself is drawn.
     pub menu_scale: MenuScale,
@@ -897,23 +915,17 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
     // choose and the light behind it.
     rows.push(MenuRow::action("Scene Image...", MenuAction::PickScene));
     if s.scene_library {
-        // The same steps as Alt+Left/Right (monitors) and Alt+Up/Down
-        // (whole-window themes).
-        rows.push(MenuRow::action(
-            "Next Monitor",
-            MenuAction::SceneStep(true, 1),
+        // Two kinds of artwork, never both at once (the scene is one
+        // image): a monitor alone, with the backdrop shader behind it, or
+        // a whole-window bezel. Alt+Left/Right step through the first,
+        // Alt+Up/Down through the second.
+        rows.push(MenuRow::submenu(
+            "Monitor Only",
+            scene_rows(s.scene_monitors, true),
         ));
-        rows.push(MenuRow::action(
-            "Previous Monitor",
-            MenuAction::SceneStep(true, -1),
-        ));
-        rows.push(MenuRow::action(
-            "Next Theme",
-            MenuAction::SceneStep(false, 1),
-        ));
-        rows.push(MenuRow::action(
-            "Previous Theme",
-            MenuAction::SceneStep(false, -1),
+        rows.push(MenuRow::submenu(
+            "Fullscreen Bezel",
+            scene_rows(s.scene_themes, false),
         ));
     }
     let mut backdrops = vec![MenuRow::choice(
@@ -929,6 +941,46 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
         ));
     }
     rows.push(MenuRow::submenu("Scene Backdrop", backdrops));
+    rows
+}
+
+/// The entries of one library kind: a machine with one look is a row of
+/// its own, a machine with several (flat, curved) opens a list of them.
+fn scene_rows(list: &[MenuScene], monitors: bool) -> Vec<MenuRow> {
+    if list.is_empty() {
+        return vec![
+            MenuRow::action("(none found)", MenuAction::SceneStep(monitors, 1)).available(false),
+        ];
+    }
+    let mut rows = Vec::new();
+    let mut at = 0;
+    while at < list.len() {
+        let end = list[at..]
+            .iter()
+            .position(|e| e.name != list[at].name)
+            .map_or(list.len(), |n| at + n);
+        let group = &list[at..end];
+        if let [only] = group {
+            rows.push(MenuRow::choice(
+                &only.name,
+                MenuAction::SceneSelect(monitors, only.index),
+                only.current,
+            ));
+        } else {
+            let looks: Vec<MenuRow> = group
+                .iter()
+                .map(|e| {
+                    MenuRow::choice(
+                        e.look.as_deref().unwrap_or("Standard"),
+                        MenuAction::SceneSelect(monitors, e.index),
+                        e.current,
+                    )
+                })
+                .collect();
+            rows.push(MenuRow::submenu(&group[0].name, looks));
+        }
+        at = end;
+    }
     rows
 }
 
@@ -1735,6 +1787,8 @@ mod tests {
             scene_backdrop: None,
             scene_backdrop_offer: None,
             scene_library: false,
+            scene_monitors: &[],
+            scene_themes: &[],
             tint: Tint::None,
             menu_scale: MenuScale::Normal,
             floppy_speed: 100,

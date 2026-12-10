@@ -966,6 +966,16 @@ pub struct MachineSetup {
     /// Backdrop behind a scene ([display] scene_backdrop), carried the
     /// same way.
     scene_backdrop: Option<String>,
+    /// Folder of scene artwork ([display] scene_library). Carried so the
+    /// monitors and bezels in it stay browsable once the machine is
+    /// started from this screen.
+    scene_library: Option<PathBuf>,
+    /// The bare monitors found in the library, scanned when the screen
+    /// opens (the "Monitor only" row steps through them).
+    scene_devices: Vec<PathBuf>,
+    /// The whole-window bezels found in the library (the "Fullscreen
+    /// bezel" row).
+    scene_themes: Vec<PathBuf>,
     /// Performance overlay in the top-right ([display] perf_overlay).
     perf_overlay: bool,
     /// Synchronise desktop presentation to vblank ([display] vsync).

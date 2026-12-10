@@ -9355,7 +9355,7 @@ mod monitors;
 #[cfg(feature = "mt32")]
 mod mt32panel;
 mod native_dialog;
-mod scene;
+pub(crate) mod scene;
 pub use monitors::print_monitors;
 mod output_capture;
 mod present;

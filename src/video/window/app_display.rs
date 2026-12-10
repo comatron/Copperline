@@ -356,7 +356,28 @@ impl App {
             None if step >= 0 => 0,
             None => n - 1,
         } as usize;
-        let path = list[next].clone();
+        self.select_scene(kind, next);
+        self.request_redraw();
+    }
+
+    /// Show entry `index` of the library's monitors (`Device`) or
+    /// whole-window bezels (`Theme`), and switch the bezel to the scene.
+    /// A monitor shows with the backdrop shader behind it; a whole-window
+    /// bezel never has one, since the artwork covers the window.
+    pub(super) fn select_scene(&mut self, kind: scene::SceneKind, index: usize) {
+        let label = match kind {
+            scene::SceneKind::Device => "Device",
+            scene::SceneKind::Theme => "Theme",
+        };
+        let Some(root) = crate::config::scene_library() else {
+            return;
+        };
+        let lib = scene::scan_library(&root);
+        let list = lib.list(kind);
+        let Some(path) = list.get(index).cloned() else {
+            return;
+        };
+        let n = list.len();
         let name = scene::display_name(&path);
         crate::config::set_scene_path(Some(path));
         match self.reload_scene() {
@@ -364,11 +385,41 @@ impl App {
                 if self.bezel != BezelStyle::Scene {
                     self.set_bezel(BezelStyle::Scene);
                 }
-                self.show_osd(format!("{label} {}/{n}: {name}", next + 1));
+                self.show_osd(format!("{label} {}/{n}: {name}", index + 1));
             }
             Err(msg) => self.show_osd(format!("{label} {name}: {msg}")),
         }
         self.request_redraw();
+    }
+
+    /// The library's entries as the Bezel menu lists them: monitors, then
+    /// whole-window bezels. Empty without a library.
+    pub(super) fn scene_menu_entries(
+        &self,
+    ) -> (
+        Vec<crate::video::menu::MenuScene>,
+        Vec<crate::video::menu::MenuScene>,
+    ) {
+        let Some(root) = crate::config::scene_library() else {
+            return (Vec::new(), Vec::new());
+        };
+        let lib = scene::scan_library(&root);
+        let current = crate::config::scene_path();
+        let build = |list: &[std::path::PathBuf]| -> Vec<crate::video::menu::MenuScene> {
+            list.iter()
+                .enumerate()
+                .map(|(index, path)| {
+                    let (name, look) = scene::split_variant(&scene::display_name(path));
+                    crate::video::menu::MenuScene {
+                        name,
+                        look,
+                        index,
+                        current: current.as_ref() == Some(path),
+                    }
+                })
+                .collect()
+        };
+        (build(&lib.devices), build(&lib.themes))
     }
 
     /// The Scene Image menu row: pick a PNG, load it, and show it.
