@@ -1059,7 +1059,7 @@ The layout is:
     [](whdload.md)).
   - *A/V & Emu*: six pages switched on the top nav row, opening on Audio:
     - **Audio**: output device, channel mode, stereo separation, filter,
-      floppy sounds, their volume, and the floppy sound set (**Synthesized**
+      floppy sounds, their volume, and the floppy sound set (**None (silent)**
       or a WinUAE-format sample set from the `Floppy Sounds` folder).
     - **Video** -- the emulated picture: monitor bezel style, overscan,
       pixel aspect, scaling, autocrop, deinterlace, screen tint, phosphor,

@@ -1756,8 +1756,9 @@ file (PNG or JPEG, up to 64 MB, relative to the shader) is loaded when the
 backdrop starts and reaches the shader as
 `@group(0) @binding(1) var backdrop_img: texture_2d<f32>` with a filtering
 sampler at `@group(0) @binding(2)`; sampled values are linear. A backdrop
-with a picture renders as wide as the window (up to 3840 pixels) instead of
-the soft 960, still at most 30 times a second, and a picture wider than that
+with a picture renders as wide as the window (up to 1920 pixels) instead of
+the soft 960, still at most 30 times a second (a shader without a picture can
+ask for the same with a `// backdrop-sharp` line in its first 40 lines), and a picture wider than that
 is scaled down once when it loads. This is the cheap way to get a rich,
 sharp background: the picture does the looks, and the shader only animates
 the few parts that should move (a fire, candles, snow). A missing or
@@ -2053,9 +2054,9 @@ shader never fails the config, and never stops the machine from running.
 
 ```toml
 [audio]
-floppy_sounds = true        # drive sounds on/off: synthesized, or the set below
+floppy_sounds = true        # drive sounds on/off; the sounds come from the set below
 floppy_sounds_volume = 100  # 0-100, relative to Paula's output
-# floppy_sounds_set = "A500"  # a WinUAE/FS-UAE sample set instead of synthesis; see below
+# floppy_sounds_set = "A500"  # a WinUAE/FS-UAE sample set; without one the drives are silent
 # output_device = "..."     # host output device (substring); omit = system default
 # output_enabled = true     # false = no sound (GUI "Disabled"); --audio/--noaudio still win
 channel_mode = "stereo"     # "stereo" (default) or "mono"
@@ -2067,25 +2068,21 @@ audio_filter = "auto"       # Paula filter: "auto" (guest-driven), "on", or "off
 # live_lead_ms = 40         # sound kept ahead of the output device, 20-1000; see below
 ```
 
-The drive sounds are generated from scratch: motor hum with spin-up/down
-over a rumble that repeats with each platter revolution, and head-step
-clacks (an isolated step -- the empty-drive poll, or the track-to-track
-advance while loading -- lands with its rebound clatter, and fast
-multi-track seeks blur into the characteristic buzz). Reading adds no
-noise of its own; the loading sound is the step rhythm over the spinning
-motor, as on the real mechanism. The synthesis targets were measured
-from recordings of real Amiga drive mechanisms, but no sample data is
-used. Only step pulses that actually fire the stepper are audible: like
-a real 3.5" mechanism, an outward pulse with the head at track 0 is
-gated by the /TRK0 sensor, so NoClick-style patches silence the
-empty-drive poll just as they do on real hardware.
+The drive sounds are recordings: `floppy_sounds_set` (below) names the set of
+WAV files that the drives play, and without one the drives are silent. Only
+step pulses that actually fire the stepper are audible: like a real 3.5"
+mechanism, an outward pulse with the head at track 0 is gated by the /TRK0
+sensor, so NoClick-style patches silence the empty-drive poll just as they do
+on real hardware. (The synthesizer that used to make these sounds is no longer
+played.)
 
 `floppy_sounds` is the switch for all drive sounds: with it `false` the
 drives are silent whatever `floppy_sounds_set` names. While it is on,
-`floppy_sounds_set` replaces the synthesis with a recorded sample set -- the
-drive sound packs WinUAE and FS-UAE use (FS-UAE's `floppy_drive_N_sounds`).
-Leaving the key out, or setting it to `""` or `"synthesized"`, keeps the
-synthesized sounds. A set is up to five WAV files sharing a name:
+`floppy_sounds_set` names a recorded sample set -- the drive sound packs
+WinUAE and FS-UAE use (FS-UAE's `floppy_drive_N_sounds`). Leaving the key out,
+or setting it to `""` or `"synthesized"`, leaves the drives silent: the
+built-in synthesis is no longer played. A set is up to five WAV files sharing
+a name:
 
 | File | Plays |
 |---|---|
@@ -2104,7 +2101,7 @@ or to its folder joined with the name (`".../floppysounds/A500"`), so a set
 can stay where WinUAE or FS-UAE keeps it. File names match case-insensitively
 and the `.wav` may be left off, as in WinUAE. Any of the five files may be
 missing; that sound is just silent. The launcher's Audio category has a
-*Floppy sound set* row that steps through **Synthesized** and every set in
+*Floppy sound set* row that steps through **None (silent)** and every set in
 the folder.
 
 A set plays the way WinUAE plays it, so it sounds the same as there. A click
@@ -2115,8 +2112,7 @@ click sounds of a drive are averaged together, as are several drives
 sounding at once, and 16-bit full scale is mixed at the same level as CD
 audio; `floppy_sounds_volume` still scales the result. The files are read
 when the machine starts. A set that is missing or unreadable logs a warning
-and leaves the synthesized sounds in place, rather than failing the
-configuration. Which set is playing is a host preference, not machine state:
+and leaves the drives silent, rather than failing the configuration. Which set is playing is a host preference, not machine state:
 save states, input replays and netplay are unaffected by it, and two netplay
 peers may use different sets.
 

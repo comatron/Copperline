@@ -452,6 +452,8 @@ impl App {
                 crate::config::set_scene_backdrop(Some(spec));
                 if let Err(msg) = self.reload_scene() {
                     self.show_osd(format!("Scene: {msg}"));
+                } else if crate::config::scene_backdrop().is_none() {
+                    self.show_osd("Scene backdrop: only behind a monitor");
                 } else {
                     self.show_osd(format!("Scene backdrop: {label}"));
                 }
@@ -462,9 +464,12 @@ impl App {
                 let label = spec
                     .as_deref()
                     .map_or_else(|| "off".to_string(), crate::config::scene_backdrop_label);
+                let asked = spec.is_some();
                 crate::config::set_scene_backdrop(spec);
                 if let Err(msg) = self.reload_scene() {
                     self.show_osd(format!("Scene: {msg}"));
+                } else if asked && crate::config::scene_backdrop().is_none() {
+                    self.show_osd("Scene backdrop: only behind a monitor");
                 } else {
                     self.show_osd(format!("Scene backdrop: {label}"));
                 }

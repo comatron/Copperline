@@ -625,7 +625,6 @@ impl App {
     /// window rather than a stale artwork.
     pub(super) fn reload_scene(&mut self) -> Result<(), String> {
         let path = crate::config::scene_path();
-        let backdrop = crate::config::scene_backdrop();
         let Some(gpu) = self.render.as_mut().and_then(Render::gpu_mut) else {
             return Ok(());
         };
@@ -641,6 +640,15 @@ impl App {
                 }
             },
         }
+        // A whole-window bezel and a backdrop never run together: a theme
+        // puts the backdrop aside (the menus then read "Off"), a monitor
+        // brings it back.
+        match gpu.scene_pass.kind() {
+            Some(scene::SceneKind::Theme) => crate::config::park_scene_backdrop(),
+            Some(scene::SceneKind::Device) => crate::config::unpark_scene_backdrop(),
+            None => {}
+        }
+        let backdrop = crate::config::scene_backdrop();
         // The backdrop is its own failure: a scene still draws without one.
         match backdrop.as_deref().map(backdrop::source_for).transpose() {
             Ok(source) => gpu.scene_pass.set_backdrop(source),

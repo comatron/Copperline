@@ -3627,19 +3627,24 @@ fn realtime_catchup_limit(live_output_lead_seconds: f64) -> Duration {
 /// without it a `midi` config is a clear error rather than a silent no-op.
 /// Give every drive the configured WinUAE-format sample set. The set is the
 /// user's own files, not part of the machine, so one that is missing or
-/// unreadable leaves the synthesized sounds in place and says why rather
-/// than failing the build.
-fn fit_drive_sample_set(sounds: &mut crate::drive_sounds::DriveSounds, value: &str) {
-    match crate::drive_sounds::SampleSet::open(value) {
-        Ok(set) => {
+/// unreadable leaves the drives silent and says why rather than failing the
+/// build. With no set configured the drives are silent as well: the
+/// synthesized sounds are not used.
+fn fit_drive_sample_set(sounds: &mut crate::drive_sounds::DriveSounds, value: Option<&str>) {
+    use crate::drive_sounds::{DriveVoice, SampleSet, NUM_DRIVES};
+    let voice = match value.map(SampleSet::open) {
+        Some(Ok(set)) => {
             info!("floppy sounds: sample set {:?}", set.name());
-            let set = std::sync::Arc::new(set);
-            for drive in 0..crate::drive_sounds::NUM_DRIVES {
-                sounds
-                    .set_drive_voice(drive, crate::drive_sounds::DriveVoice::Sampled(set.clone()));
-            }
+            DriveVoice::Sampled(std::sync::Arc::new(set))
         }
-        Err(e) => warn!("floppy sounds: {e:#}; using the synthesized drive sounds"),
+        Some(Err(e)) => {
+            warn!("floppy sounds: {e:#}; the drives stay silent");
+            DriveVoice::Silent
+        }
+        None => DriveVoice::Silent,
+    };
+    for drive in 0..NUM_DRIVES {
+        sounds.set_drive_voice(drive, voice.clone());
     }
 }
 
@@ -4805,9 +4810,10 @@ fn build_machine_inner(
         .drive_sounds_mut()
         .set_volume_percent(cfg.audio.floppy_sounds_volume);
     if cfg.audio.floppy_sounds {
-        if let Some(value) = &cfg.audio.floppy_sounds_set {
-            fit_drive_sample_set(paula.drive_sounds_mut(), value);
-        }
+        fit_drive_sample_set(
+            paula.drive_sounds_mut(),
+            cfg.audio.floppy_sounds_set.as_deref(),
+        );
     }
     paula.set_mono_output(cfg.audio.channel_mode.is_mono());
     paula.set_stereo_separation(f32::from(cfg.audio.stereo_separation) / 100.0);

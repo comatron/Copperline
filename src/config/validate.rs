@@ -2004,10 +2004,10 @@ pub(crate) fn parse_menu_scale(s: &str) -> Result<MenuScale> {
     }
 }
 
-/// Parse an `[audio] floppy_sounds_set` value: `None` for the synthesized
-/// sounds (empty, or "synthesized"), otherwise the set's name or path as
-/// written. Whether the set is there is the machine build's business: a
-/// missing set falls back to the synthesized sounds rather than failing
+/// Parse an `[audio] floppy_sounds_set` value: `None` for no set (empty, or
+/// "synthesized", which names the old built-in sounds), otherwise the set's
+/// name or path as written. Whether the set is there is the machine build's
+/// business: a missing set leaves the drives silent rather than failing
 /// the config, since the files live on the host, not in the config.
 pub(crate) fn parse_floppy_sounds_set(s: &str) -> Option<String> {
     let s = s.trim();

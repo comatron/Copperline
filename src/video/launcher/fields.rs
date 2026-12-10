@@ -1281,7 +1281,7 @@ pub(super) const AUDIO_ROWS: [Row; 7] = [
     row(F::AudioFilter, "Audio filter", Cycle),
     row(F::FloppySounds, "Floppy sounds", Cycle),
     row(F::FloppyVolume, "Floppy volume", Cycle),
-    // Synthesized, or a WinUAE-format sample set from the floppy sounds
+    // None (silent), or a WinUAE-format sample set from the floppy sounds
     // folder (`crate::paths::floppy_sounds_dir`).
     row(F::FloppySoundSet, "Floppy sound set", Cycle),
 ];

@@ -40,7 +40,12 @@
 //!   glide with the spin level the floppy model reports, so
 //!   spin-up/spin-down sweep naturally.
 //!
-//! A drive can instead play a WinUAE-format sample set (the sound packs
+//! The synthesizer is no longer what a machine plays: `floppy_sounds_set`
+//! names the drives' sounds, and without one they are silent
+//! ([`DriveVoice::Silent`]). The synthesis stays in this file only because
+//! its state is part of the serialized generator.
+//!
+//! A drive can play a WinUAE-format sample set (the sound packs
 //! WinUAE and FS-UAE use; see [`sample_set`]). Which drives do is host
 //! configuration and never serialized. What a set plays is a pure
 //! function of a per-drive record of mechanism events -- samples since
@@ -241,9 +246,15 @@ struct PendingClick {
 /// Which sounds a drive makes.
 #[derive(Clone, Debug, Default)]
 pub enum DriveVoice {
-    /// The built-in synthesis.
+    /// The built-in synthesis. No machine uses it any more (see
+    /// [`DriveVoice::Silent`]); it stays as the generator's own default, and
+    /// because its state is part of a save state.
     #[default]
     Synthesized,
+    /// Nothing: the drive makes no sound. What a machine gets while no
+    /// sample set is configured (or the configured one cannot be read), so a
+    /// drive never falls back to the synthesis.
+    Silent,
     /// A WinUAE-format sample set.
     Sampled(Arc<SampleSet>),
 }
@@ -360,7 +371,7 @@ impl DriveSounds {
     /// The sample set a drive plays, if it plays one.
     pub fn drive_sample_set(&self, drive: usize) -> Option<&SampleSet> {
         match self.voices.get(drive)? {
-            DriveVoice::Synthesized => None,
+            DriveVoice::Synthesized | DriveVoice::Silent => None,
             DriveVoice::Sampled(set) => Some(set),
         }
     }
@@ -960,6 +971,20 @@ mod tests {
         // a motor-off sampled drive is then exactly silent.
         render(&mut sounds, 1400);
         assert!(render(&mut sounds, 1024).iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn a_silent_drive_makes_no_sound_at_all() {
+        let mut sounds = DriveSounds::new();
+        sounds.set_enabled(true);
+        for drive in 0..NUM_DRIVES {
+            sounds.set_drive_voice(drive, DriveVoice::Silent);
+            sounds.set_drive_state(drive, drive_state(true, true, 1.0));
+        }
+        sounds.step_pulse(0, 10);
+        sounds.step_pulse(0, 11);
+        let out = render(&mut sounds, 20_000);
+        assert_eq!(peak(&out), 0.0);
     }
 
     #[test]

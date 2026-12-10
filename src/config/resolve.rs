@@ -224,6 +224,12 @@ pub fn scene_backdrop_choices(library: Option<&std::path::Path>, current: Option
 }
 
 pub fn set_scene_backdrop(spec: Option<String>) {
+    if spec.is_none() {
+        // Switched off on purpose: nothing is waiting to come back.
+        *SCENE_BACKDROP_PARKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
     if spec.is_some() {
         *SCENE_BACKDROP_OFFER
             .lock()
@@ -232,6 +238,36 @@ pub fn set_scene_backdrop(spec: Option<String>) {
     *SCENE_BACKDROP
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = spec;
+}
+
+/// A backdrop put aside because a whole-window bezel is showing (a theme
+/// fills the window, so a backdrop and a theme never run together). It
+/// comes back when a monitor is chosen again.
+static SCENE_BACKDROP_PARKED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Put the current backdrop aside and switch it off. No-op without one.
+pub fn park_scene_backdrop() {
+    if let Some(spec) = scene_backdrop() {
+        *SCENE_BACKDROP_PARKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(spec);
+        *SCENE_BACKDROP
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
+/// Bring a parked backdrop back, unless one is already set.
+pub fn unpark_scene_backdrop() {
+    let parked = SCENE_BACKDROP_PARKED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(spec) = parked {
+        if scene_backdrop().is_none() {
+            set_scene_backdrop(Some(spec));
+        }
+    }
 }
 
 pub fn scene_backdrop() -> Option<String> {

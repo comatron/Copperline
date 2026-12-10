@@ -697,7 +697,7 @@ pub struct Paula {
     // Not emulated state -- it is a fact about the host wiring.
     #[serde(skip)]
     synth_silent: bool,
-    // Synthesized floppy-drive noises (motor/seek/read), mixed into the
+    // Floppy-drive sounds (sample sets; the synthesis is retired), mixed into the
     // host frames after the LED filter: the drive is an acoustic source
     // beside the machine, not part of Paula's filtered audio path.
     drive_sounds: DriveSounds,

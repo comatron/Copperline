@@ -40,9 +40,10 @@ const MAX_FPS: f32 = 30.0;
 /// surface's aspect. A backdrop is soft by nature.
 const WIDTH: u32 = 960;
 
-/// Widest offscreen texture for a backdrop that comes with a picture: the
-/// picture is meant to be crisp, so it follows the surface up to 4K.
-const SHARP_WIDTH: u32 = 3840;
+/// Widest offscreen texture for a sharp backdrop (one with a picture, or one
+/// marked `// backdrop-sharp`): it follows the surface up to full HD. The
+/// stretch to a 4K window is cheap, and a 4K render costs four times as much.
+const SHARP_WIDTH: u32 = 1920;
 
 /// Largest picture file read for a backdrop.
 const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
@@ -62,6 +63,10 @@ const MAX_SHADER_BYTES: u64 = 1024 * 1024;
 pub(super) struct BackdropSource {
     pub(super) wgsl: String,
     pub(super) image: Option<PathBuf>,
+    /// Render the offscreen texture as sharp as the surface (up to
+    /// [`SHARP_WIDTH`]): a shader with a picture always is, any other asks
+    /// with a `// backdrop-sharp` line near the top.
+    pub(super) sharp: bool,
 }
 
 /// The file named by a `// backdrop-image: FILE` line in the first few
@@ -74,6 +79,15 @@ fn image_directive(src: &str) -> Option<&str> {
     })
 }
 
+/// Whether a `// backdrop-sharp` line sits in the first few lines of a shader.
+fn sharp_directive(src: &str) -> bool {
+    src.lines().take(DIRECTIVE_LINES).any(|line| {
+        line.trim()
+            .strip_prefix("//")
+            .is_some_and(|r| r.trim() == "backdrop-sharp")
+    })
+}
+
 /// Resolve a `scene_backdrop` value to WGSL source (and its picture, if the
 /// shader names one): a built-in name, or the path of a shader file, checked
 /// on the CPU before any GPU object is built.
@@ -82,6 +96,7 @@ pub(super) fn source_for(spec: &str) -> Result<BackdropSource, String> {
     let builtin = |wgsl: &str| BackdropSource {
         wgsl: wgsl.to_string(),
         image: None,
+        sharp: false,
     };
     match spec.to_ascii_lowercase().as_str() {
         "bokeh" => return Ok(builtin(BOKEH_WGSL)),
@@ -130,7 +145,12 @@ pub(super) fn source_for(spec: &str) -> Result<BackdropSource, String> {
             Some(img)
         }
     };
-    Ok(BackdropSource { wgsl: src, image })
+    let sharp = image.is_some() || sharp_directive(&src);
+    Ok(BackdropSource {
+        wgsl: src,
+        image,
+        sharp,
+    })
 }
 
 /// The pipeline, the offscreen texture and what the blit needs.
@@ -259,7 +279,7 @@ impl BackdropPass {
     ) -> Result<State, String> {
         let backdrop = self.source.as_ref().ok_or("no backdrop")?;
         let source = backdrop.wgsl.as_str();
-        let size = offscreen_size(surface, backdrop.image.is_some());
+        let size = offscreen_size(surface, backdrop.sharp);
         // The picture, decoded and uploaded before anything else can fail
         // on it. Downscaled to the offscreen width when it is larger, so a
         // 4K picture on a 1080p window is not sampled with aliasing.
@@ -440,7 +460,7 @@ impl BackdropPass {
         }
         let wanted = offscreen_size(
             surface,
-            self.source.as_ref().is_some_and(|s| s.image.is_some()),
+            self.source.as_ref().is_some_and(|s| s.sharp),
         );
         if self.state.as_ref().is_some_and(|s| s.size != wanted) {
             self.state = None;
@@ -617,10 +637,18 @@ mod tests {
     #[test]
     fn a_backdrop_with_a_picture_renders_as_sharp_as_the_surface() {
         assert_eq!(offscreen_size((1920, 1080), true), (1920, 1080));
-        assert_eq!(offscreen_size((2560, 1440), true), (2560, 1440));
-        assert_eq!(offscreen_size((3840, 2160), true), (3840, 2160));
+        assert_eq!(offscreen_size((1600, 900), true), (1600, 900));
+        assert_eq!(offscreen_size((3840, 2160), true), (1920, 1080));
         // Wider than 4K is capped, keeping the aspect.
-        assert_eq!(offscreen_size((7680, 4320), true), (3840, 2160));
+        assert_eq!(offscreen_size((7680, 4320), true), (1920, 1080));
+    }
+
+    #[test]
+    fn the_sharp_directive_is_found_near_the_top_only() {
+        assert!(sharp_directive("// backdrop-sharp\nfn a() {}"));
+        assert!(!sharp_directive("fn a() {}\n// backdrop-sharp-ish"));
+        let late = format!("{}// backdrop-sharp\n", "\n".repeat(60));
+        assert!(!sharp_directive(&late));
     }
 
     #[test]
