@@ -14,9 +14,17 @@
 //! A backdrop is `"bokeh"` or `"aurora"` (built in), or the path of a
 //! `.wgsl` file of your own; `docs/guide/configuration.md` has the
 //! contract. Purely a presentation stage, like the scene itself.
+//!
+//! A custom shader may name a picture with a `// backdrop-image: FILE`
+//! line near the top (PNG or JPEG, relative to the shader). The picture
+//! reaches the shader as `@group(0) @binding(1) var backdrop_img:
+//! texture_2d<f32>` with a filtering sampler at binding 2, and the
+//! offscreen texture is then rendered as sharp as the surface (up to
+//! [`SHARP_WIDTH`]) instead of the soft [`WIDTH`]. The shader redraws only
+//! the few things that move; the rest is a single texture lookup.
 
 use pixels::wgpu;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use zerocopy::IntoBytes as _;
 
@@ -32,20 +40,52 @@ const MAX_FPS: f32 = 30.0;
 /// surface's aspect. A backdrop is soft by nature.
 const WIDTH: u32 = 960;
 
+/// Widest offscreen texture for a backdrop that comes with a picture: the
+/// picture is meant to be crisp, so it follows the surface up to 4K.
+const SHARP_WIDTH: u32 = 3840;
+
+/// Largest picture file read for a backdrop.
+const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// How far down a shader the `backdrop-image` line may sit.
+const DIRECTIVE_LINES: usize = 40;
+
 /// The texture's format. sRGB, like the surface, so shaders write linear.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// Largest custom backdrop shader read from disk.
 const MAX_SHADER_BYTES: u64 = 1024 * 1024;
 
-/// Resolve a `scene_backdrop` value to WGSL source: a built-in name, or
-/// the path of a shader file, checked on the CPU before any GPU object is
-/// built.
-pub(super) fn source_for(spec: &str) -> Result<String, String> {
+/// What a `scene_backdrop` value resolves to: the shader and, optionally,
+/// the picture it draws on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct BackdropSource {
+    pub(super) wgsl: String,
+    pub(super) image: Option<PathBuf>,
+}
+
+/// The file named by a `// backdrop-image: FILE` line in the first few
+/// lines of a shader, if any.
+fn image_directive(src: &str) -> Option<&str> {
+    src.lines().take(DIRECTIVE_LINES).find_map(|line| {
+        let rest = line.trim().strip_prefix("//")?.trim_start();
+        let name = rest.strip_prefix("backdrop-image:")?.trim();
+        (!name.is_empty()).then_some(name)
+    })
+}
+
+/// Resolve a `scene_backdrop` value to WGSL source (and its picture, if the
+/// shader names one): a built-in name, or the path of a shader file, checked
+/// on the CPU before any GPU object is built.
+pub(super) fn source_for(spec: &str) -> Result<BackdropSource, String> {
     let spec = spec.trim();
+    let builtin = |wgsl: &str| BackdropSource {
+        wgsl: wgsl.to_string(),
+        image: None,
+    };
     match spec.to_ascii_lowercase().as_str() {
-        "bokeh" => return Ok(BOKEH_WGSL.to_string()),
-        "aurora" => return Ok(AURORA_WGSL.to_string()),
+        "bokeh" => return Ok(builtin(BOKEH_WGSL)),
+        "aurora" => return Ok(builtin(AURORA_WGSL)),
         _ => {}
     }
     if !spec.to_ascii_lowercase().ends_with(".wgsl") {
@@ -64,7 +104,33 @@ pub(super) fn source_for(spec: &str) -> Result<String, String> {
     }
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     validate_wgsl_source(&src).map_err(|e| format!("backdrop {}: {e}", path.display()))?;
-    Ok(src)
+    let image = match image_directive(&src) {
+        None => None,
+        Some(name) => {
+            let img = path.parent().unwrap_or_else(|| Path::new("")).join(name);
+            let ext = img
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+                return Err(format!(
+                    "backdrop {}: backdrop-image must be a .png or .jpg file, got {name:?}",
+                    path.display()
+                ));
+            }
+            let m = std::fs::metadata(&img)
+                .map_err(|e| format!("backdrop image {}: {e}", img.display()))?;
+            if m.len() > MAX_IMAGE_BYTES {
+                return Err(format!(
+                    "backdrop image {}: {} bytes is too large",
+                    img.display(),
+                    m.len()
+                ));
+            }
+            Some(img)
+        }
+    };
+    Ok(BackdropSource { wgsl: src, image })
 }
 
 /// The pipeline, the offscreen texture and what the blit needs.
@@ -75,24 +141,87 @@ struct State {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     size: (u32, u32),
+    /// The backdrop's picture, kept alive while its bind group is in use.
+    _image: Option<wgpu::Texture>,
     /// Binds the offscreen texture for the scene pass's textured quad.
     blit_group: wgpu::BindGroup,
     last_render: Option<Instant>,
 }
 
 pub(super) struct BackdropPass {
-    source: Option<String>,
+    source: Option<BackdropSource>,
     failed: bool,
     start: Instant,
     state: Option<State>,
 }
 
-/// Offscreen size for a surface: [`WIDTH`] across (never wider than the
-/// surface), the height keeping the surface's aspect.
-fn offscreen_size(surface: (u32, u32)) -> (u32, u32) {
-    let w = WIDTH.min(surface.0).max(1);
+/// Offscreen size for a surface: [`WIDTH`] across ([`SHARP_WIDTH`] for a
+/// backdrop with a picture), never wider than the surface, the height
+/// keeping the surface's aspect.
+fn offscreen_size(surface: (u32, u32), sharp: bool) -> (u32, u32) {
+    let cap = if sharp { SHARP_WIDTH } else { WIDTH };
+    let w = cap.min(surface.0).max(1);
     let h = ((u64::from(w) * u64::from(surface.1)) / u64::from(surface.0.max(1))).max(1) as u32;
     (w, h)
+}
+
+/// Decode a backdrop picture and upload it as an sRGB texture, scaled down
+/// to `max_width` (and the device's texture limit) when it is larger.
+fn load_image(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    path: &Path,
+    max_width: u32,
+) -> Result<wgpu::Texture, String> {
+    let decoded = image::open(path)
+        .map_err(|e| format!("backdrop image {}: {e}", path.display()))?
+        .to_rgba8();
+    let limit = device.limits().max_texture_dimension_2d;
+    let (w, h) = decoded.dimensions();
+    let target_w = max_width.min(limit).max(1);
+    let rgba = if w > target_w || h > limit {
+        let nw = w.min(target_w);
+        let nh = ((u64::from(h) * u64::from(nw)) / u64::from(w.max(1))).clamp(1, u64::from(limit))
+            as u32;
+        image::imageops::resize(&decoded, nw, nh, image::imageops::FilterType::Lanczos3)
+    } else {
+        decoded
+    };
+    let (w, h) = rgba.dimensions();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("backdrop_image"),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        rgba.as_raw(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * w),
+            rows_per_image: Some(h),
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    Ok(texture)
 }
 
 impl BackdropPass {
@@ -106,7 +235,7 @@ impl BackdropPass {
     }
 
     /// Install a backdrop's WGSL (or none). Built on the next draw.
-    pub(super) fn set_source(&mut self, source: Option<String>) {
+    pub(super) fn set_source(&mut self, source: Option<BackdropSource>) {
         // The same shader again (a scene was switched): keep what is built.
         if self.source == source {
             return;
@@ -123,23 +252,52 @@ impl BackdropPass {
     fn build(
         &self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         blit_layout: &wgpu::BindGroupLayout,
         sampler: &wgpu::Sampler,
         surface: (u32, u32),
     ) -> Result<State, String> {
-        let source = self.source.as_deref().ok_or("no backdrop")?;
-        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("backdrop_bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(16),
+        let backdrop = self.source.as_ref().ok_or("no backdrop")?;
+        let source = backdrop.wgsl.as_str();
+        let size = offscreen_size(surface, backdrop.image.is_some());
+        // The picture, decoded and uploaded before anything else can fail
+        // on it. Downscaled to the offscreen width when it is larger, so a
+        // 4K picture on a 1080p window is not sampled with aliasing.
+        let image = match &backdrop.image {
+            Some(path) => Some(load_image(device, queue, path, size.0)?),
+            None => None,
+        };
+        let mut entries = vec![wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(16),
+            },
+            count: None,
+        }];
+        if image.is_some() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
                 count: None,
-            }],
+            });
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            });
+        }
+        let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("backdrop_bgl"),
+            entries: &entries,
         });
         // A custom shader can still fail pipeline validation (wrong
         // bindings, say), so the build runs inside an error scope.
@@ -190,15 +348,38 @@ impl BackdropPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let image_view = image
+            .as_ref()
+            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+        let image_sampler = image.as_ref().map(|_| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("backdrop_image_sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            })
+        });
+        let mut group_entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniforms.as_entire_binding(),
+        }];
+        if let (Some(view), Some(sampler)) = (&image_view, &image_sampler) {
+            group_entries.push(wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(view),
+            });
+            group_entries.push(wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            });
+        }
         let uniform_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("backdrop_ubg"),
             layout: &uniform_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
+            entries: &group_entries,
         });
-        let size = offscreen_size(surface);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("backdrop_texture"),
             size: wgpu::Extent3d {
@@ -235,6 +416,7 @@ impl BackdropPass {
             texture,
             view,
             size,
+            _image: image,
             blit_group,
             last_render: None,
         })
@@ -255,12 +437,15 @@ impl BackdropPass {
         if !self.is_active() || surface.0 == 0 || surface.1 == 0 {
             return None;
         }
-        let wanted = offscreen_size(surface);
+        let wanted = offscreen_size(
+            surface,
+            self.source.as_ref().is_some_and(|s| s.image.is_some()),
+        );
         if self.state.as_ref().is_some_and(|s| s.size != wanted) {
             self.state = None;
         }
         if self.state.is_none() {
-            match self.build(device, blit_layout, sampler, surface) {
+            match self.build(device, queue, blit_layout, sampler, surface) {
                 Ok(state) => self.state = Some(state),
                 Err(msg) => {
                     log::error!("[display] scene_backdrop: {msg}");
@@ -320,8 +505,14 @@ mod tests {
 
     #[test]
     fn builtin_names_resolve_and_junk_does_not() {
-        assert_eq!(source_for(" Bokeh ").as_deref(), Ok(BOKEH_WGSL));
-        assert_eq!(source_for("aurora").as_deref(), Ok(AURORA_WGSL));
+        assert_eq!(
+            source_for(" Bokeh ").map(|b| b.wgsl).as_deref(),
+            Ok(BOKEH_WGSL)
+        );
+        assert_eq!(
+            source_for("aurora").map(|b| b.wgsl).as_deref(),
+            Ok(AURORA_WGSL)
+        );
         let err = source_for("fireworks").expect_err("unknown name");
         assert!(err.contains("bokeh") && err.contains(".wgsl"), "{err}");
         let err = source_for("/no/such/dir/backdrop.wgsl").expect_err("missing file");
@@ -343,11 +534,59 @@ mod tests {
 
     #[test]
     fn the_offscreen_follows_the_surface_aspect_and_never_exceeds_it() {
-        assert_eq!(offscreen_size((1920, 1080)), (960, 540));
-        assert_eq!(offscreen_size((3840, 2160)), (960, 540));
-        assert_eq!(offscreen_size((1000, 1000)), (960, 960));
+        assert_eq!(offscreen_size((1920, 1080), false), (960, 540));
+        assert_eq!(offscreen_size((3840, 2160), false), (960, 540));
+        assert_eq!(offscreen_size((1000, 1000), false), (960, 960));
         // A surface narrower than the cap is not upscaled.
-        assert_eq!(offscreen_size((400, 300)), (400, 300));
-        assert_eq!(offscreen_size((0, 0)), (1, 1));
+        assert_eq!(offscreen_size((400, 300), false), (400, 300));
+        assert_eq!(offscreen_size((0, 0), false), (1, 1));
+    }
+
+    #[test]
+    fn a_backdrop_with_a_picture_renders_as_sharp_as_the_surface() {
+        assert_eq!(offscreen_size((1920, 1080), true), (1920, 1080));
+        assert_eq!(offscreen_size((2560, 1440), true), (2560, 1440));
+        assert_eq!(offscreen_size((3840, 2160), true), (3840, 2160));
+        // Wider than 4K is capped, keeping the aspect.
+        assert_eq!(offscreen_size((7680, 4320), true), (3840, 2160));
+    }
+
+    #[test]
+    fn the_image_directive_is_found_near_the_top_only() {
+        assert_eq!(
+            image_directive("// backdrop-image: room.png\nfn a() {}"),
+            Some("room.png")
+        );
+        assert_eq!(
+            image_directive("//backdrop-image:  my room.jpg  \n"),
+            Some("my room.jpg")
+        );
+        assert_eq!(
+            image_directive("// licence\n// more\n// backdrop-image: x.png"),
+            Some("x.png")
+        );
+        assert_eq!(image_directive("// backdrop-image:\n"), None);
+        assert_eq!(image_directive("fn a() {} // backdrop-image: x.png"), None);
+        let late = format!("{}// backdrop-image: x.png\n", "\n".repeat(60));
+        assert_eq!(image_directive(&late), None);
+    }
+
+    #[test]
+    fn a_backdrop_picture_must_exist_and_be_a_png_or_jpeg() {
+        let dir =
+            std::env::temp_dir().join(format!("copperline-backdrop-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let with = |name: &str| format!("// backdrop-image: {name}\n{BOKEH_WGSL}");
+        let shader = dir.join("pic.wgsl");
+        std::fs::write(&shader, with("room.png")).expect("write");
+        let err = source_for(shader.to_str().expect("utf8")).expect_err("picture missing");
+        assert!(err.contains("room.png"), "{err}");
+        std::fs::write(dir.join("room.png"), b"not really a png").expect("write");
+        let ok = source_for(shader.to_str().expect("utf8")).expect("picture present");
+        assert_eq!(ok.image, Some(dir.join("room.png")));
+        std::fs::write(&shader, with("room.gif")).expect("write");
+        let err = source_for(shader.to_str().expect("utf8")).expect_err("wrong type");
+        assert!(err.contains(".png or .jpg"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

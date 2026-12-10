@@ -529,7 +529,7 @@ impl ScenePass {
     }
 
     /// Install the backdrop shader's WGSL, or none.
-    pub(super) fn set_backdrop(&mut self, source: Option<String>) {
+    pub(super) fn set_backdrop(&mut self, source: Option<super::backdrop::BackdropSource>) {
         self.backdrop.set_source(source);
     }
 

@@ -1750,6 +1750,20 @@ needs a `vs_main` drawing a fullscreen triangle and an `fs_main`, with
 aspect, zw size); output is linear. `COPPERLINE_SCENE_BACKDROP` overrides it
 for one run.
 
+A custom backdrop can also draw on a picture. Put a line
+`// backdrop-image: room.jpg` in the first 40 lines of the shader; the
+file (PNG or JPEG, up to 64 MB, relative to the shader) is loaded when the
+backdrop starts and reaches the shader as
+`@group(0) @binding(1) var backdrop_img: texture_2d<f32>` with a filtering
+sampler at `@group(0) @binding(2)`; sampled values are linear. A backdrop
+with a picture renders as wide as the window (up to 3840 pixels) instead of
+the soft 960, still at most 30 times a second, and a picture wider than that
+is scaled down once when it loads. This is the cheap way to get a rich,
+sharp background: the picture does the looks, and the shader only animates
+the few parts that should move (a fire, candles, snow). A missing or
+unreadable picture fails the backdrop with a message in the log and leaves
+the scene without one.
+
 `bezel_stickers` names a folder of PNG images to draw onto the bezel as
 die-cut stickers, the way owners dress a real monitor with community and
 maker logos. Unset (the default) draws none. Every `*.png` in the folder
