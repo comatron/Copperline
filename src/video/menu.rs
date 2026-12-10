@@ -951,7 +951,8 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
         backdrops.push(MenuRow::choice(
             &crate::config::scene_backdrop_label(spec),
             MenuAction::SelectSceneBackdrop(index),
-            s.scene_backdrop.is_some_and(|cur| cur.eq_ignore_ascii_case(spec)),
+            s.scene_backdrop
+                .is_some_and(|cur| cur.eq_ignore_ascii_case(spec)),
         ));
     }
     rows.push(MenuRow::submenu("Scene Backdrop", backdrops));

@@ -196,7 +196,10 @@ pub fn scene_backdrop_label(spec: &str) -> String {
 /// `backdrop_*.wgsl`) in the scene library folder, by name, plus `current`
 /// when it names a shader that lives elsewhere. Each is the path as a
 /// `scene_backdrop` value.
-pub fn scene_backdrop_choices(library: Option<&std::path::Path>, current: Option<&str>) -> Vec<String> {
+pub fn scene_backdrop_choices(
+    library: Option<&std::path::Path>,
+    current: Option<&str>,
+) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     if let Some(dir) = library {
         if let Ok(entries) = std::fs::read_dir(dir) {

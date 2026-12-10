@@ -458,10 +458,7 @@ impl BackdropPass {
         if !self.is_active() || surface.0 == 0 || surface.1 == 0 {
             return None;
         }
-        let wanted = offscreen_size(
-            surface,
-            self.source.as_ref().is_some_and(|s| s.sharp),
-        );
+        let wanted = offscreen_size(surface, self.source.as_ref().is_some_and(|s| s.sharp));
         if self.state.as_ref().is_some_and(|s| s.size != wanted) {
             self.state = None;
         }
@@ -571,10 +568,18 @@ mod tests {
         let bands = visible_bands((1000, 500), (1000, 500), Some((200.0, 50.0, 600.0, 400.0)));
         assert_eq!(
             bands,
-            [(0, 0, 200, 500), (800, 0, 200, 500), (200, 0, 600, 50), (200, 450, 600, 50)]
+            [
+                (0, 0, 200, 500),
+                (800, 0, 200, 500),
+                (200, 0, 600, 50),
+                (200, 450, 600, 50)
+            ]
         );
         // No cover, or a cover outside the surface: the whole texture.
-        assert_eq!(visible_bands((1000, 500), (1000, 500), None), [(0, 0, 1000, 500)]);
+        assert_eq!(
+            visible_bands((1000, 500), (1000, 500), None),
+            [(0, 0, 1000, 500)]
+        );
         assert_eq!(
             visible_bands((1000, 500), (1000, 500), Some((2000.0, 0.0, 10.0, 10.0))),
             [(0, 0, 1000, 500)]

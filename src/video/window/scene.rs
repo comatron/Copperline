@@ -1189,7 +1189,10 @@ mod tests {
             split_variant("Amiga 500 Plus curved"),
             ("Amiga 500 Plus".to_string(), Some("Curved".to_string()))
         );
-        assert_eq!(split_variant("Wall Neon Smoke"), ("Wall Neon Smoke".to_string(), None));
+        assert_eq!(
+            split_variant("Wall Neon Smoke"),
+            ("Wall Neon Smoke".to_string(), None)
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

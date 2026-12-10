@@ -785,8 +785,7 @@ impl MachineSetup {
                 }
             }
             F::SceneTheme => {
-                if let Some(path) = step_scene(&self.scene_themes, self.scene.as_deref(), forward)
-                {
+                if let Some(path) = step_scene(&self.scene_themes, self.scene.as_deref(), forward) {
                     self.scene = Some(path);
                     self.bezel = crate::config::BezelStyle::Scene;
                 }
@@ -803,7 +802,11 @@ impl MachineSetup {
                             .position(|s| s.eq_ignore_ascii_case(cur))
                     })
                     .map_or(0, |i| i + 1);
-                let next = if forward { (at + 1) % n } else { (at + n - 1) % n };
+                let next = if forward {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
                 self.scene_backdrop = next.checked_sub(1).map(|i| self.scene_backdrops[i].clone());
             }
             F::MenuScale => {
@@ -1209,7 +1212,11 @@ fn scene_entry_label(list: &[PathBuf], current: Option<&std::path::Path>) -> Str
 
 /// The library entry `forward` or back from the scene image; the first
 /// (or last) when the image is not one of the list.
-fn step_scene(list: &[PathBuf], current: Option<&std::path::Path>, forward: bool) -> Option<PathBuf> {
+fn step_scene(
+    list: &[PathBuf],
+    current: Option<&std::path::Path>,
+    forward: bool,
+) -> Option<PathBuf> {
     let n = list.len();
     if n == 0 {
         return None;
