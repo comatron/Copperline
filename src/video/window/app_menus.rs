@@ -179,6 +179,7 @@ impl App {
             scene_available: crate::config::scene_path().is_some(),
             scene_backdrop: scene_backdrop.as_deref(),
             scene_backdrop_offer: scene_backdrop_offer.as_deref(),
+            scene_library: crate::config::scene_library().is_some(),
             tint: self.tint,
             menu_scale: crate::video::menu_scale(),
             floppy_speed: self.emu.bus().floppy.speed_percent(),
@@ -415,6 +416,14 @@ impl App {
             }
             A::SetBezel(style) => self.set_bezel(style),
             A::PickScene => self.pick_scene(),
+            A::SceneStep(monitors, step) => {
+                let kind = if monitors {
+                    super::scene::SceneKind::Device
+                } else {
+                    super::scene::SceneKind::Theme
+                };
+                self.cycle_scene(kind, i32::from(step));
+            }
             A::SetSceneBackdrop(on) => {
                 let spec = on.then(crate::config::scene_backdrop_offer).flatten();
                 let label = spec

@@ -54,6 +54,8 @@ pub enum MenuAction {
     SetBezel(BezelStyle),
     /// Choose the scene image (a file picker), and switch the bezel to it.
     PickScene,
+    /// Step through the scene library: `(monitors, step)`.
+    SceneStep(bool, i8),
     /// The animated backdrop behind a scene: `None` off, else a built-in
     /// name ("bokeh", "aurora").
     SetSceneBackdrop(bool),
@@ -580,6 +582,8 @@ pub struct MenuState<'a> {
     pub scene_backdrop: Option<&'a str>,
     /// The backdrop the menu can switch on: the shader that was set last.
     pub scene_backdrop_offer: Option<&'a str>,
+    /// Whether a scene library is configured: its browsing rows are shown.
+    pub scene_library: bool,
     pub tint: Tint,
     /// How large the menu itself is drawn.
     pub menu_scale: MenuScale,
@@ -892,6 +896,26 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
     // The scene's own settings sit with the bezel styles: a picture to
     // choose and the light behind it.
     rows.push(MenuRow::action("Scene Image...", MenuAction::PickScene));
+    if s.scene_library {
+        // The same steps as Alt+Left/Right (monitors) and Alt+Up/Down
+        // (whole-window themes).
+        rows.push(MenuRow::action(
+            "Next Monitor",
+            MenuAction::SceneStep(true, 1),
+        ));
+        rows.push(MenuRow::action(
+            "Previous Monitor",
+            MenuAction::SceneStep(true, -1),
+        ));
+        rows.push(MenuRow::action(
+            "Next Theme",
+            MenuAction::SceneStep(false, 1),
+        ));
+        rows.push(MenuRow::action(
+            "Previous Theme",
+            MenuAction::SceneStep(false, -1),
+        ));
+    }
     let mut backdrops = vec![MenuRow::choice(
         "Off",
         MenuAction::SetSceneBackdrop(false),
@@ -1710,6 +1734,7 @@ mod tests {
             scene_available: false,
             scene_backdrop: None,
             scene_backdrop_offer: None,
+            scene_library: false,
             tint: Tint::None,
             menu_scale: MenuScale::Normal,
             floppy_speed: 100,

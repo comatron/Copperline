@@ -890,11 +890,27 @@ pub(super) fn main_present_layout(
         src,
         rtg,
     );
-    // A scene fills the window above the panels, so the panel band goes to
-    // the bottom edge of the window instead of under the 4:3 picture.
-    if SCENE_CHROME_BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Some(c) = layout.chrome_dst.as_mut() {
-            c.1 = surface.1.saturating_sub(c.3);
+    // A scene fills the window above the panels, so the panel band (the
+    // keyboard, the status bar) goes to the bottom edge of the window.
+    // Under a bezel the layout is the classic one: one draw of the whole
+    // texture, picture rows and panel rows together, in the 4:3 letterbox.
+    // Split it the way the autocrop layout does: the picture rows keep their
+    // place, the panel rows become the chrome band on the bottom edge, as
+    // wide as the letterbox, which centres it.
+    if rtg.is_none() && SCENE_CHROME_BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
+        let chrome_rows = window_present_height().saturating_sub(present_height());
+        match layout.chrome_dst.as_mut() {
+            Some(c) => c.1 = surface.1.saturating_sub(c.3),
+            None if chrome_rows > 0 && layout.src_canvas.3 > present_height() => {
+                let whole = layout.display_dst;
+                let h = (u64::from(whole.3) * chrome_rows as u64
+                    / layout.src_canvas.3.max(1) as u64) as u32;
+                let h = h.clamp(1, surface.1);
+                layout.src_canvas = (0, 0, FB_WIDTH, present_height());
+                layout.display_dst = (whole.0, whole.1, whole.2, whole.3.saturating_sub(h).max(1));
+                layout.chrome_dst = Some((whole.0, surface.1 - h, whole.2, h));
+            }
+            None => {}
         }
     }
     layout

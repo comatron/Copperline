@@ -1729,7 +1729,7 @@ step back and forward through the monitors, **Alt+Up** and **Alt+Down**
 through the whole-window themes, and the bezel switches to the scene on the
 first press; the name and position show on the screen. The Amiga never sees
 these chords. A `devices` or `scenes` folder may simply hold the PNG files
-side by side; the file names are what is shown.
+side by side; the file names are what is shown. The same steps are in *Video Settings -> Monitor Bezel* (*Next Monitor*, *Previous Monitor*, *Next Theme*, *Previous Theme*).
 
 A *monitor* has no see-through screen, only an opaque placeholder where the
 tube is. Copperline finds that flat-coloured area, cuts it out, fits the
