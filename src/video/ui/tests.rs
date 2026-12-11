@@ -1254,6 +1254,7 @@ fn the_about_update_button_hit_tests_in_the_footer() {
 /// one the free-text widget was first built for.
 #[cfg(feature = "midi")]
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn the_serial_address_box_hit_tests_to_its_own_edit() {
     let mut state = LauncherState::new(launcher::MachineSetup::default());
     state.tab = LauncherTab::IoPorts;
@@ -2167,6 +2168,54 @@ fn cover_art_keeps_its_shape_inside_the_box() {
     assert!(fit_within(0, 10, box_rect).is_none());
     assert!(fit_within(10, 0, box_rect).is_none());
     assert!(fit_within(10, 10, Rect { w: 0, ..box_rect }).is_none());
+}
+
+/// Renders the pages the layout work looks at into `target/ui-preview-*.png`
+/// (COPPERLINE_UI_PREVIEW=1), with long file names set so the path rows show
+/// how they cope.
+#[test]
+fn launcher_pages_preview() {
+    use super::super::window::{texture_height, texture_width};
+    if !crate::envcfg::flag("COPPERLINE_UI_PREVIEW") {
+        return;
+    }
+    let (w, h) = (texture_width(1), texture_height(1));
+    let long = "/home/patrick/Amiga/Roms/Kickstart/Kickstart 3.1 (40.068) (A1200) (1993)(Commodore)[!] long name for a rom file.rom";
+    for (name, tab) in [
+        ("system", LauncherTab::System),
+        ("rom", LauncherTab::Rom),
+        ("floppy", LauncherTab::Floppy),
+        ("storage", LauncherTab::Storage),
+        ("ioports", LauncherTab::IoPorts),
+        ("avaudio", LauncherTab::AvAudio),
+    ] {
+        let mut frame = vec![0u8; w * h * 4];
+        let mut state = LauncherState::new(launcher::MachineSetup::default());
+        state.setup.select_model(Some(MachineModel::A1200));
+        state
+            .setup
+            .set_path(LauncherField::Rom, std::path::PathBuf::from(long));
+        state
+            .setup
+            .set_path(LauncherField::Df0Image, std::path::PathBuf::from(long));
+        state.tab = tab;
+        let ui = UiState {
+            menu_open: false,
+            menu_rows: Vec::new(),
+            menu_nav: menu::MenuNav::default(),
+            panel: Some(Panel::Launcher(Box::new(state))),
+        };
+        draw(&mut frame, 1, &ui, None, None);
+        let path = format!("target/ui-preview-pg-{name}.png");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&frame)
+            .unwrap();
+    }
 }
 
 #[test]
@@ -3527,8 +3576,8 @@ fn panels_render_into_their_rects() {
 
     // I/O Ports with the serial port dialling out: the Connect address
     // box the tcp-connect mode brings with it, mid-edit so the caret and
-    // the highlight show too.
-    #[cfg(feature = "midi")]
+    // the highlight show too. (Off: the mode is not offered in the reduced launcher.)
+    #[cfg(all(feature = "midi", any()))]
     {
         let mut frame = vec![0u8; w * h * 4];
         let mut state = LauncherState::new(launcher::MachineSetup::default());
@@ -4366,7 +4415,11 @@ fn panels_render_into_their_rects() {
                 0
             };
             let row_y = launcher_row_y(rect, idx) + nav;
-            let (_, clear) = launcher_path_rects(rect, row_y);
+            let (_, clear) = if launcher_path_is_stacked(field) {
+                launcher_stacked_path_rects(rect, row_y)
+            } else {
+                launcher_path_rects(rect, row_y)
+            };
             let got = panel_control_at(
                 &panel,
                 (

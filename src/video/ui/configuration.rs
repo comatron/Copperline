@@ -70,13 +70,6 @@ pub(in crate::video::ui) fn launcher_model_grid() -> (usize, usize) {
     (rows, count.div_ceil(rows))
 }
 
-/// Index of the first machine on the selector grid's last row, the row the
-/// page below it sits under.
-fn launcher_model_last_row_start() -> usize {
-    let (rows, per_row) = launcher_model_grid();
-    (rows - 1) * per_row
-}
-
 pub(in crate::video::ui) fn launcher_model_rect(rect: Rect, i: usize) -> Rect {
     let (_, per_row) = launcher_model_grid();
     let avail = rect.w - 2 * LAUNCH_MARGIN;
@@ -194,22 +187,21 @@ pub(in crate::video::ui) fn launcher_toggle_rect(rect: Rect, row_y: usize) -> Re
 }
 
 /// Nav-row buttons per row before they wrap.
-pub(in crate::video::ui) const LAUNCH_NAV_PER_ROW: usize = 4;
+pub(in crate::video::ui) const LAUNCH_NAV_PER_ROW: usize = 5;
 
-/// A nav-row button, in the machine selector's own size and rhythm: same
-/// width, same height, same gap, and the first one sits in the second
-/// column of the machine grid's last row so it lines up with the button
-/// above it. Four to a row, wrapping after that.
+/// A nav-row button: the machine selector's height and gap, four to a row
+/// across the pane, wrapping after that.
 pub(in crate::video::ui) fn launcher_nav_button_rect(rect: Rect, slot: usize) -> Rect {
-    // Column 1 of the machine row directly above, which is where the
-    // pane's own left edge very nearly falls: taking that row's column
-    // exactly is what makes the two rows read as one column of buttons.
-    let above = launcher_model_rect(rect, launcher_model_last_row_start() + 1);
+    // Four buttons share the pane's width, from its left edge to the
+    // panel's right margin, whatever the machine selector above holds.
+    let left = launcher_pane_x(rect);
+    let right = rect.x + rect.w - LAUNCH_MARGIN;
+    let w = (right - left - (LAUNCH_NAV_PER_ROW - 1) * LAUNCH_MODEL_GAP) / LAUNCH_NAV_PER_ROW;
     let (row, col) = (slot / LAUNCH_NAV_PER_ROW, slot % LAUNCH_NAV_PER_ROW);
     Rect {
-        x: above.x + col * (above.w + LAUNCH_MODEL_GAP),
+        x: left + col * (w + LAUNCH_MODEL_GAP),
         y: launcher_nav_y(rect) + row * (LAUNCH_MODEL_H + LAUNCH_MODEL_GAP),
-        w: above.w,
+        w,
         h: LAUNCH_MODEL_H,
     }
 }
@@ -1538,6 +1530,59 @@ pub(in crate::video::ui) fn launcher_clear_label(
     } else {
         "Clear"
     }
+}
+
+/// A long name cut for the room it has: the start kept, three dots at the
+/// end, the row's own text running out to the panel's edge.
+pub(in crate::video::ui) fn truncate_with_dots(text: &str, avail_px: usize) -> String {
+    let max_chars = avail_px / font::GLYPH_W;
+    let len = text.chars().count();
+    if len <= max_chars {
+        return text.to_string();
+    }
+    if max_chars <= 3 {
+        return String::new();
+    }
+    let kept: String = text.chars().take(max_chars - 3).collect();
+    format!("{kept}...")
+}
+
+/// Width the name on a stacked path row may take: from the value column to
+/// the panel's right margin.
+pub(in crate::video::ui) fn launcher_stacked_name_width(rect: Rect) -> usize {
+    (rect.x + rect.w).saturating_sub(LAUNCH_MARGIN + launcher_control_x(rect) + 8)
+}
+
+/// Browse and Clear on the line *below* a stacked path row (the row after
+/// it in the table is left empty for them), at the left edge of the name
+/// above, so the name has the whole width to itself.
+pub(in crate::video::ui) fn launcher_stacked_path_rects(rect: Rect, row_y: usize) -> (Rect, Rect) {
+    let y = row_y + LAUNCH_ROW_H + 2;
+    let browse = Rect {
+        x: launcher_control_x(rect),
+        y,
+        w: LAUNCH_BROWSE_W,
+        h: LAUNCH_CONTROL_H,
+    };
+    let clear = Rect {
+        x: browse.x + LAUNCH_BROWSE_W + 4,
+        y,
+        w: LAUNCH_CLEAR_W,
+        h: LAUNCH_CONTROL_H,
+    };
+    (browse, clear)
+}
+
+/// Whether a path row keeps its buttons on a line of their own.
+pub(in crate::video::ui) fn launcher_path_is_stacked(field: LauncherField) -> bool {
+    matches!(
+        field,
+        LauncherField::Rom
+            | LauncherField::Df0Image
+            | LauncherField::Df1Image
+            | LauncherField::Df2Image
+            | LauncherField::Df3Image
+    )
 }
 
 pub(in crate::video::ui) fn launcher_path_rects(rect: Rect, row_y: usize) -> (Rect, Rect) {

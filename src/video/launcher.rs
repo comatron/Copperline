@@ -516,16 +516,7 @@ const LIDE_BOARDS: [Option<LidePersonality>; 4] = [
     Some(LidePersonality::AtBus2008),
 ];
 #[cfg(feature = "midi")]
-const SERIAL_MODES: [SerialMode; 8] = [
-    SerialMode::Off,
-    SerialMode::Stdout,
-    SerialMode::Midi,
-    SerialMode::Tcp,
-    SerialMode::TcpConnect,
-    SerialMode::Pty,
-    SerialMode::Modem,
-    SerialMode::Device,
-];
+const SERIAL_MODES: [SerialMode; 3] = [SerialMode::Off, SerialMode::Midi, SerialMode::Device];
 /// Stereo-separation presets the picker steps through (percent), ascending so
 /// the right arrow steps up (wrapping 100 -> 0) and the left arrow steps down.
 /// The config/CLI accept any 0-100; an off-grid value snaps to the nearest here.
@@ -1252,6 +1243,7 @@ impl MachineSetup {
         self.agnus = None;
         self.denise = None;
         self.rtc = true;
+        self.identify = false;
         self.rtg = RtgCard::None;
         self.ram_init = RamInit::Zero;
         self.mb_ram = 0;
@@ -1277,6 +1269,11 @@ impl MachineSetup {
             if !cpu_is_32bit(cpu) {
                 self.z3_ram = 0;
             }
+        }
+        // The serial port: nothing, MIDI or a host port.
+        #[cfg(feature = "midi")]
+        if !SERIAL_MODES.contains(&self.serial_mode) {
+            self.serial_mode = SerialMode::Off;
         }
         // Input
         self.mouse_capture = MouseCapture::Click;

@@ -947,7 +947,7 @@ The layout is:
   Agnus and Denise follow the chipset, the real-time clock is fitted, there is
   no RTG card, motherboard/accelerator/Zorro III RAM, power-on fill, CD, Lide,
   SF2000 SD, SCSI controller, Zorro or WHDLoad page, and the Emulation page of
-  *Emulation Tweaks* (power on, realtime priority, pacing budget, warp, drive
+  *Emulation* (power on, realtime priority, pacing budget, warp, drive
   timing) is gone. The running machine's pop-up menu leaves out the same
   settings. The code behind them is still there, and a configuration file can
   still set them.

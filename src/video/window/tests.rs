@@ -7636,6 +7636,7 @@ fn launcher_panel_edits_machine_setup() {
 /// box being fixed, and Save/Run would quietly act on the previous value.
 #[cfg(feature = "midi")]
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn a_rejected_serial_address_blocks_the_control_it_interrupted() {
     use crate::config::SerialMode;
     use crate::video::launcher::{EditTarget, LauncherField};

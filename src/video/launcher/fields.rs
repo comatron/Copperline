@@ -162,7 +162,7 @@ impl LauncherTab {
             LauncherTab::Input => "Input",
             LauncherTab::Netplay => "Netplay",
             LauncherTab::Zorro => "Zorro",
-            LauncherTab::AvAudio => "Emulation Tweaks",
+            LauncherTab::AvAudio => "Emulation",
             LauncherTab::AvVideo => "Video",
             LauncherTab::AvDisplay => "Display",
             LauncherTab::AvEmulation => "Emulation",
@@ -908,11 +908,9 @@ pub(super) fn cartridge_label(model: Option<crate::cartridge::CartridgeModel>) -
 // Agnus, Denise, the clock and the RTG card are not offered: the chipset
 // above picks the chips, the clock is always fitted and there is no RTG
 // card (see `MachineSetup::apply_house_settings`).
-pub(super) const SYSTEM_ROWS: [Row; 4] = [
+pub(super) const SYSTEM_ROWS: [Row; 2] = [
     row(F::Chipset, "Chipset", Cycle),
     row(F::Video, "Video", Cycle),
-    row(F::Identify, "Identify board", Cycle),
-    row(F::Cartridge, "Freezer cartridge", Cycle),
 ];
 pub(super) const CPU_ROWS: [Row; 7] = [
     row(F::Cpu, "CPU", Cycle),
@@ -933,8 +931,10 @@ pub(super) const MEMORY_ROWS: [Row; 3] = [
 // ("Kickstart", "3.1", "40.68"), since a ROM file's name says only what
 // its dumper called it. The lines stand whether or not an image is
 // loaded; a blank value means an empty (or unrecognised) slot.
-pub(super) const ROM_ROWS: [Row; 5] = [
+pub(super) const ROM_ROWS: [Row; 6] = [
     row(F::Rom, "Kickstart ROM", PathRow),
+    // Left empty: Browse and Clear sit on this line, under the name.
+    row(F::Rom, "", RowKind::SectionHeader),
     // The label picks which fact the line carries.
     row(F::Rom, "Name", RowKind::RomInfo),
     row(F::Rom, "Version", RowKind::RomInfo),
@@ -951,17 +951,21 @@ pub(super) const ROM_ROWS: [Row; 5] = [
 pub(super) const FLOPPY_ROWS: [Row; 14] = [
     row(F::FloppyDrives, "Drives", Cycle),
     row(F::FloppySpeed, "Drive speed", Cycle),
-    row(F::Df0Image, "DF0:", RowKind::SectionHeader),
-    row(F::Df0Image, "  Disk image", RowKind::FloppyMedia),
+    row(F::Df0Image, "DF0 image", RowKind::FloppyMedia),
+    // Left empty: Browse and Clear sit on this line, under the name.
+    row(F::Df0Image, "", RowKind::SectionHeader),
     row(F::Df0WriteProtect, "", RowKind::FloppyFlags),
-    row(F::Df1Image, "DF1:", RowKind::SectionHeader),
-    row(F::Df1Image, "  Disk image", RowKind::FloppyMedia),
+    row(F::Df1Image, "DF1 image", RowKind::FloppyMedia),
+    // Left empty: Browse and Clear sit on this line, under the name.
+    row(F::Df1Image, "", RowKind::SectionHeader),
     row(F::Df1WriteProtect, "", RowKind::FloppyFlags),
-    row(F::Df2Image, "DF2:", RowKind::SectionHeader),
-    row(F::Df2Image, "  Disk image", RowKind::FloppyMedia),
+    row(F::Df2Image, "DF2 image", RowKind::FloppyMedia),
+    // Left empty: Browse and Clear sit on this line, under the name.
+    row(F::Df2Image, "", RowKind::SectionHeader),
     row(F::Df2WriteProtect, "", RowKind::FloppyFlags),
-    row(F::Df3Image, "DF3:", RowKind::SectionHeader),
-    row(F::Df3Image, "  Disk image", RowKind::FloppyMedia),
+    row(F::Df3Image, "DF3 image", RowKind::FloppyMedia),
+    // Left empty: Browse and Clear sit on this line, under the name.
+    row(F::Df3Image, "", RowKind::SectionHeader),
     row(F::Df3WriteProtect, "", RowKind::FloppyFlags),
 ];
 /// The FluxBridge settings page, shown for whichever bay was configured.

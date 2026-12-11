@@ -1107,7 +1107,7 @@ mod tests {
 
         assert_eq!(
             go(UiControl::LauncherModel(MachineModel::A1200), Dir::Down),
-            at(UiControl::LauncherNavTab(LauncherTab::IoPorts)),
+            at(UiControl::LauncherNavTab(LauncherTab::IoParallel)),
             "down lands on what is directly below"
         );
         assert_eq!(
@@ -1212,7 +1212,7 @@ mod tests {
                 ))),
                 Dir::Up
             ),
-            at(UiControl::LauncherModel(MachineModel::A1200)),
+            at(UiControl::LauncherModel(MachineModel::A500)),
             "up from the sibling row reaches the profile above it"
         );
     }

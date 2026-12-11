@@ -160,7 +160,11 @@ pub(in crate::video::ui) fn launcher_row_control_at(
             }
         }
         RowKind::Path => {
-            let (browse, clear) = launcher_path_rects(rect, row_y);
+            let (browse, clear) = if launcher_path_is_stacked(r.field) {
+                launcher_stacked_path_rects(rect, row_y)
+            } else {
+                launcher_path_rects(rect, row_y)
+            };
             let (has_browse, has_clear) = launcher_path_buttons(&state.setup, r.field);
             if has_browse && browse.contains(pos) {
                 return Some(UiControl::LauncherBrowse(r.field));
@@ -190,7 +194,11 @@ pub(in crate::video::ui) fn launcher_row_control_at(
                     return None;
                 }
             }
-            let (browse, clear) = launcher_path_rects(rect, row_y);
+            let (browse, clear) = if launcher_path_is_stacked(r.field) {
+                launcher_stacked_path_rects(rect, row_y)
+            } else {
+                launcher_path_rects(rect, row_y)
+            };
             if browse.contains(pos) {
                 return Some(UiControl::LauncherBrowse(r.field));
             }
@@ -860,7 +868,11 @@ pub(in crate::video::ui) fn draw_launcher_row(
             let bay = launcher::MachineSetup::drive_image_bay(r.field);
             let bridged = bay.is_some_and(|b| setup.drive_bridged(b));
             let value_x = launcher_control_x(rect);
-            let (browse, clear) = launcher_path_rects(rect, row_y);
+            let (browse, clear) = if bridged {
+                launcher_path_rects(rect, row_y)
+            } else {
+                launcher_stacked_path_rects(rect, row_y)
+            };
             if bridged {
                 let bay = bay.expect("bridged implies a bay");
                 let text = setup.drive_bridge_label(bay);
@@ -874,9 +886,12 @@ pub(in crate::video::ui) fn draw_launcher_row(
                     lit(hover, UiControl::LauncherBridgeConfigure(bay)),
                 );
             } else {
-                let avail = browse.x.saturating_sub(value_x + 8);
-                let text = truncate_to_width(&setup.value_label(r.field), avail);
-                canvas.text(value_x, browse.y + 6, &text, PANEL_TEXT, 1);
+                // The name has the whole line; the buttons sit below it.
+                let text = truncate_with_dots(
+                    &setup.value_label(r.field),
+                    launcher_stacked_name_width(rect),
+                );
+                canvas.text(value_x, row_y + 8, &text, PANEL_TEXT, 1);
                 text_button(
                     canvas,
                     browse,
@@ -983,15 +998,25 @@ pub(in crate::video::ui) fn draw_launcher_row(
             );
         }
         RowKind::Path => {
-            let (browse, clear) = launcher_path_rects(rect, row_y);
+            let stacked = launcher_path_is_stacked(r.field);
+            let (browse, clear) = if stacked {
+                launcher_stacked_path_rects(rect, row_y)
+            } else {
+                launcher_path_rects(rect, row_y)
+            };
             let value_x = launcher_control_x(rect);
-            let avail = browse.x.saturating_sub(value_x + 8);
+            let avail = if stacked {
+                launcher_stacked_name_width(rect)
+            } else {
+                browse.x.saturating_sub(value_x + 8)
+            };
             // The printer output, the ffmpeg and the Paths rows show a whole path
             // (clipped from the front if long, so the row never overflows
             // and the end -- which is the part that identifies it -- stays);
             // other path rows show the image file name.
             let text = match setup.full_path_label(r.field) {
                 Some(full) => clip_path_keep_name(&full, avail),
+                None if stacked => setup.value_label(r.field),
                 None => truncate_to_width(&setup.value_label(r.field), avail),
             };
             // An inheriting row centres its `(default)`, which reads as a
@@ -1030,7 +1055,13 @@ pub(in crate::video::ui) fn draw_launcher_row(
             } else {
                 (PANEL_TEXT, value_x)
             };
-            canvas.text(text_x, browse.y + 6, &text, value_color, 1);
+            let text_y = if stacked { row_y + 8 } else { browse.y + 6 };
+            let text = if stacked {
+                truncate_with_dots(&text, avail)
+            } else {
+                text
+            };
+            canvas.text(text_x, text_y, &text, value_color, 1);
             let (has_browse, has_clear) = launcher_path_buttons(setup, r.field);
             if has_browse {
                 text_button(
