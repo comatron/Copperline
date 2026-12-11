@@ -941,6 +941,16 @@ The layout is:
   gate array, RTC) to every tab; settings that no longer apply (an IDE
   image on a machine with no IDE port, a CD image on a machine with no CD
   drive) are dropped so they cannot block a launch.
+- **A reduced screen.** This build offers two machines (A500 and A1200),
+  three processors (68000, 68020 with FPU, and a 68040 overdrive) and only the
+  settings most people touch. The rest is fixed at its default and has no row:
+  Agnus and Denise follow the chipset, the real-time clock is fitted, there is
+  no RTG card, motherboard/accelerator/Zorro III RAM, power-on fill, CD, Lide,
+  SF2000 SD, SCSI controller, Zorro or WHDLoad page, and the Emulation page of
+  *Emulation Tweaks* (power on, realtime priority, pacing budget, warp, drive
+  timing) is gone. The running machine's pop-up menu leaves out the same
+  settings. The code behind them is still there, and a configuration file can
+  still set them.
 - **Category tabs** (left sidebar):
   - *System*: chipset and Agnus/Denise overrides, video standard,
     real-time clock, identify board, RTG card, and freezer cartridge.

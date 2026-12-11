@@ -2514,6 +2514,7 @@ fn middle_click_reaches_normal_dispatch_by_default() {
 }
 
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn middle_click_release_gui_control_toggles_the_saved_setting() {
     use crate::video::launcher::LauncherField;
     let mut app = test_app();
@@ -6562,6 +6563,7 @@ fn copperhf_temp_hardfile(name: &str) -> PathBuf {
 }
 
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn vsync_menu_toggle_preserves_guest_pacing_and_configuration_choice() {
     use crate::video::menu::MenuAction;
     use pixels::wgpu::PresentMode;
@@ -7621,11 +7623,11 @@ fn launcher_panel_edits_machine_setup() {
     };
     assert_eq!(state.setup.model(), Some(MachineModel::A1200));
     assert_eq!(state.tab, LauncherTab::Cpu);
-    // The A1200's profile defaults (AGA, EC020, 2M chip) plus the FPU we
-    // toggled on are what a save would emit.
+    // The A1200 comes with its 68020 and FPU on; the toggle switched the FPU
+    // off again, which is the profile's own default.
     let raw = state.setup.to_raw();
     assert_eq!(raw.machine.profile.as_deref(), Some("A1200"));
-    assert_eq!(raw.cpu.fpu, Some(true));
+    assert_eq!(raw.cpu.fpu, None);
     assert!(state.setup.build_config().is_ok());
 }
 

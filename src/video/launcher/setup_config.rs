@@ -150,7 +150,7 @@ impl MachineSetup {
                 .unwrap_or(true)
         });
         let connected = connected_floppy_bays(&cfg.floppy_connected);
-        Ok(Self {
+        let mut setup = Self {
             model: cfg.machine,
             chipset: cfg.chipset,
             agnus: raw.chipset.agnus.is_some().then_some(cfg.agnus_revision),
@@ -523,7 +523,9 @@ impl MachineSetup {
                 carry_drive_timing(raw, &mut carried, true);
                 carried
             },
-        })
+        };
+        setup.apply_house_settings();
+        Ok(setup)
     }
 
     /// Load a configuration file into the typed model, validating it.

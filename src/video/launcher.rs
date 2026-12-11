@@ -1242,6 +1242,70 @@ impl MachineSetup {
         self.model.unwrap_or(MachineModel::A500)
     }
 
+    /// The settings the launcher no longer offers, put at the values they are
+    /// meant to have. They stay in the configuration (the code behind them is
+    /// untouched) but nothing in the menus can move them, so whatever an older
+    /// file or a profile left in them is replaced here: on loading, and after
+    /// a model change.
+    pub(super) fn apply_house_settings(&mut self) {
+        // The chipset alone says which Agnus and Denise are fitted.
+        self.agnus = None;
+        self.denise = None;
+        self.rtc = true;
+        self.rtg = RtgCard::None;
+        self.ram_init = RamInit::Zero;
+        self.mb_ram = 0;
+        self.accel_ram = 0;
+        self.z3_ram = 0;
+        // No freezer cartridge is on offer yet.
+        self.cartridge = None;
+        self.fmv_rom = None;
+        self.fmv_fitted = false;
+        // Three processors: the A500's 68000, the A1200's 68020 (with its
+        // FPU) and a 68040 as an overdrive.
+        let (cpu, fpu) = match self.cpu {
+            CpuModel::M68000 | CpuModel::M68010 => (CpuModel::M68000, self.fpu),
+            CpuModel::M68EC020 => (CpuModel::M68020, true),
+            CpuModel::M68020 => (CpuModel::M68020, self.fpu),
+            _ => (CpuModel::M68040, self.cpu.default_fpu()),
+        };
+        if cpu != self.cpu {
+            self.cpu = cpu;
+            self.fpu = fpu;
+            self.icache = cpu.has_instruction_cache();
+            self.dcache = cpu.has_data_cache();
+            if !cpu_is_32bit(cpu) {
+                self.z3_ram = 0;
+            }
+        }
+        // Input
+        self.mouse_capture = MouseCapture::Click;
+        self.middle_click_release = true;
+        // Audio
+        self.audio_channel_mode = ChannelMode::Stereo;
+        self.audio_filter = AudioFilterMode::Off;
+        // Picture
+        self.overscan = Overscan::Tv;
+        self.pixel_aspect = PixelAspect::Tv;
+        self.autocrop = false;
+        self.deinterlace = true;
+        self.tint = Tint::None;
+        // Window
+        self.host_monitor = crate::config::HostMonitor::default();
+        self.track_display = TrackDisplay::Track;
+        self.vsync = true;
+        // Emulation
+        self.power_on = true;
+        self.auto_launch = false;
+        self.realtime_priority = true;
+        self.pacing_budget = PacingBudget::Cycles;
+        self.warp_boot = false;
+        self.warp_until = None;
+        self.drive_timing = crate::config::DriveTiming::Instant;
+        self.drive_spin_up = false;
+        self.whdload_enabled = false;
+    }
+
     /// Switch machine profile, resetting the profile-derived fields to the new
     /// model's defaults and dropping media the new model cannot use (so a
     /// later Run does not fail validation on a stale IDE/CD image). Boot media
@@ -1346,6 +1410,7 @@ impl MachineSetup {
         // Last, once the ports this machine has are settled: a real disk on
         // one it does not have goes the same way an image on it does.
         self.drop_unreachable_host_disks();
+        self.apply_house_settings();
     }
 
     fn has_gayle(&self) -> bool {
@@ -1402,7 +1467,6 @@ impl MachineSetup {
             F::HostSocketInterface => {
                 !matches!(self.hostsocket_net.as_ref(), Some(NetConfig::Bridge { .. }))
             }
-            F::CartridgeRom => self.cartridge.is_none(),
             // Only an MP4 recording runs ffmpeg; an AVI is written by
             // Copperline itself.
             F::RecordingFfmpeg => self.video_format != crate::config::VideoFormat::Mp4,
@@ -1488,6 +1552,9 @@ impl MachineSetup {
         // `reason` is returned when the applicability condition is *false*.
         let reason = |applicable: bool, why: &'static str| (!applicable).then_some(why);
         match field {
+            // The Action Replay is not in yet: no cartridge can be fitted, so
+            // the image has nothing to be loaded into.
+            F::CartridgeRom => reason(self.cartridge.is_some(), "not available yet"),
             F::Fpu => reason(
                 self.cpu.can_have_fpu(),
                 if matches!(self.cpu, CpuModel::M68000 | CpuModel::M68010) {

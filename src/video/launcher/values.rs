@@ -679,7 +679,8 @@ impl MachineSetup {
                 // Re-derive the CPU-dependent toggles for the new part, as if
                 // the model had been picked fresh (the panel greys whichever
                 // do not apply).
-                self.fpu = self.cpu.default_fpu();
+                // The A1200's 68020 comes with its FPU.
+                self.fpu = self.cpu == CpuModel::M68020 || self.cpu.default_fpu();
                 self.icache = self.cpu.has_instruction_cache();
                 self.dcache = self.cpu.has_data_cache();
                 self.clock_mhz = self.cpu.default_clock_mhz();
@@ -821,9 +822,7 @@ impl MachineSetup {
                 self.mt32_lcd = cycle_slice(&Mt32Lcd::MENU_ORDER, self.mt32_lcd, forward);
             }
             F::Cartridge => {
-                use crate::cartridge::CartridgeModel::{Demon2, Hrtmon};
-                self.cartridge =
-                    cycle_slice(&[None, Some(Hrtmon), Some(Demon2)], self.cartridge, forward);
+                self.cartridge = cycle_slice(&[None], self.cartridge, forward);
                 self.cartridge_rom = None;
             }
             F::PixelAspect => {

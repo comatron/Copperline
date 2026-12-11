@@ -315,6 +315,7 @@ fn the_rom_tab_draws_its_identification_line_under_the_path_row() {
 }
 
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn middle_click_release_has_cycle_controls_and_greys_out_without_a_mouse() {
     use super::super::window::{texture_height, texture_width};
 
@@ -1304,6 +1305,7 @@ fn the_serial_address_box_hit_tests_to_its_own_edit() {
 }
 
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn fixed_ram_pattern_box_hit_tests_to_its_own_edit() {
     let mut state = LauncherState::new(launcher::MachineSetup::default());
     state.tab = LauncherTab::Memory;
@@ -4389,65 +4391,6 @@ fn panels_render_into_their_rects() {
             assert!(!probe(false, tab, field, kind), "{field:?} empty must grey");
             assert!(probe(true, tab, field, kind), "{field:?} set must answer");
         }
-    }
-
-    // The FMV module's action is live even with no custom path: from the
-    // default empty slot the button offers Fit and fits the module with the
-    // bundled ROM, then the same button offers Remove and empties the slot
-    // again. This is a module control, not an ordinary path Clear that goes
-    // dead while the default is in force.
-    {
-        let probe = |setup: launcher::MachineSetup| {
-            let mut state = LauncherState::new(setup);
-            state.tab = LauncherTab::Rom;
-            let panel = Panel::Launcher(Box::new(state));
-            let rect = panel_rect(&panel);
-            let setup = match &panel {
-                Panel::Launcher(state) => &state.setup,
-                _ => unreachable!(),
-            };
-            let idx = launcher::rows(
-                LauncherTab::Rom,
-                Default::default(),
-                Default::default(),
-                false,
-                false,
-            )
-            .iter()
-            .filter(|r| setup.row_on_page(LauncherTab::Rom, r.field))
-            .position(|r| r.field == LauncherField::FmvRom)
-            .expect("the FMV ROM row is visible on CD32");
-            let nav = if LauncherTab::Rom.has_top_nav() {
-                launcher_nav_block_h(LauncherTab::Rom)
-            } else {
-                0
-            };
-            let row_y = launcher_row_y(rect, idx) + nav;
-            let (_, action) = launcher_path_rects(rect, row_y);
-            let control = panel_control_at(
-                &panel,
-                (
-                    (action.x + action.w / 2) as i32,
-                    (action.y + action.h / 2) as i32,
-                ),
-            );
-            (launcher_clear_label(setup, LauncherField::FmvRom), control)
-        };
-
-        let mut setup = launcher::MachineSetup::default();
-        setup.select_model(Some(MachineModel::Cd32));
-        assert_eq!(
-            probe(setup.clone()),
-            ("Fit", Some(UiControl::LauncherClear(LauncherField::FmvRom)))
-        );
-        setup.toggle_fmv_module();
-        assert_eq!(
-            probe(setup),
-            (
-                "Remove",
-                Some(UiControl::LauncherClear(LauncherField::FmvRom))
-            )
-        );
     }
 
     // The confirm over Reset default answers every click on the panel:

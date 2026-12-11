@@ -692,8 +692,6 @@ mod tests {
             LauncherTab::Input,
             LauncherTab::Netplay,
             LauncherTab::IoPorts,
-            LauncherTab::Zorro,
-            LauncherTab::WhdloadLibrary,
             LauncherTab::AvAudio,
         ] {
             let mut state = LauncherState::new(MachineSetup::default());
@@ -774,7 +772,7 @@ mod tests {
             step(
                 &items,
                 Some(NavTarget::Ui(UiControl::LauncherBrowse(
-                    crate::video::launcher::LauncherField::ExtendedRom
+                    crate::video::launcher::LauncherField::Rom
                 ))),
                 Dir::Down
             ),
@@ -1108,7 +1106,7 @@ mod tests {
         let at = |control: UiControl| Some(NavTarget::Ui(control));
 
         assert_eq!(
-            go(UiControl::LauncherModel(MachineModel::A3000), Dir::Down),
+            go(UiControl::LauncherModel(MachineModel::A1200), Dir::Down),
             at(UiControl::LauncherNavTab(LauncherTab::IoPorts)),
             "down lands on what is directly below"
         );
@@ -1214,7 +1212,7 @@ mod tests {
                 ))),
                 Dir::Up
             ),
-            at(UiControl::LauncherModel(MachineModel::A3000)),
+            at(UiControl::LauncherModel(MachineModel::A1200)),
             "up from the sibling row reaches the profile above it"
         );
     }

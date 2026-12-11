@@ -1180,8 +1180,8 @@ fn joystick_input_mode_defaults_to_gamepad() -> Result<()> {
 }
 
 #[test]
-fn mouse_sensitivity_defaults_to_50_and_validates() -> Result<()> {
-    assert_eq!(parse_config("")?.mouse_sensitivity, 50);
+fn mouse_sensitivity_defaults_to_20_and_validates() -> Result<()> {
+    assert_eq!(parse_config("")?.mouse_sensitivity, 20);
     assert_eq!(
         parse_config("[input]\nmouse_sensitivity = 0\n")?.mouse_sensitivity,
         0
@@ -1255,8 +1255,8 @@ fn mouse_capture_defaults_to_click_and_parses_its_modes() -> Result<()> {
 }
 
 #[test]
-fn middle_click_release_defaults_off_and_parses_a_boolean() -> Result<()> {
-    assert!(!parse_config("")?.middle_click_release);
+fn middle_click_release_defaults_on_and_parses_a_boolean() -> Result<()> {
+    assert!(parse_config("")?.middle_click_release);
     assert!(!parse_config("[input]\nmiddle_click_release = false\n")?.middle_click_release);
     assert!(parse_config("[input]\nmiddle_click_release = true\n")?.middle_click_release);
     assert!(parse_config("[input]\nmiddle_click_release = \"true\"\n").is_err());

@@ -710,7 +710,6 @@ pub fn build(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Audio Settings", audio_rows(s)),
         MenuRow::submenu("Video Settings", video_rows(s)),
         MenuRow::submenu("Input Settings", input_rows(s)),
-        MenuRow::submenu("Warp Settings", warp_rows(s)),
     ];
 
     // A port with nothing on it has nothing to set, so it contributes no
@@ -817,10 +816,12 @@ fn audio_rows(s: &MenuState) -> Vec<MenuRow> {
     })
     .collect();
 
-    let mut rows = vec![
-        MenuRow::submenu("Audio Output", outputs),
-        MenuRow::submenu("Audio Filter", filters),
-    ];
+    // The filter is a fixed setting in the full build; only the player's
+    // menu still offers it.
+    let mut rows = vec![MenuRow::submenu("Audio Output", outputs)];
+    if s.player {
+        rows.push(MenuRow::submenu("Audio Filter", filters));
+    }
     if s.audio_devices.iter().any(|d| d.starts_with("ASIO: ")) {
         let buffers = [0u32, 32, 64, 128, 256, 512]
             .into_iter()
@@ -918,7 +919,6 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
         .collect();
     // The scene's own settings sit with the bezel styles: a picture to
     // choose and the light behind it.
-    rows.push(MenuRow::action("Scene Image...", MenuAction::PickScene));
     if s.scene_library {
         // Two kinds of artwork, never both at once (the scene is one
         // image): a monitor alone, with the backdrop shader behind it, or
@@ -955,7 +955,7 @@ fn bezel_rows(s: &MenuState) -> Vec<MenuRow> {
                 .is_some_and(|cur| cur.eq_ignore_ascii_case(spec)),
         ));
     }
-    rows.push(MenuRow::submenu("Scene Backdrop", backdrops));
+    rows.push(MenuRow::submenu("Background Shader", backdrops));
     rows
 }
 
@@ -1019,6 +1019,8 @@ fn centring_rows(s: &MenuState) -> Vec<MenuRow> {
 
 /// The floppy counter's readout; greyed with the status bar hidden, where
 /// there is no counter to change.
+// Not offered at the moment: the readout is fixed. Kept for later.
+#[allow(dead_code)]
 fn track_display_row(s: &MenuState) -> MenuRow {
     MenuRow::submenu(
         "Track Display",
@@ -1070,27 +1072,21 @@ fn framing_row(s: &MenuState) -> MenuRow {
 fn video_rows(s: &MenuState) -> Vec<MenuRow> {
     let mut rows = vec![
         MenuRow::submenu("Menu Size", menu_size_rows(s)).with_value(s.menu_scale.label()),
-        MenuRow::submenu("Pixel Aspect", aspect_rows(s)),
-        framing_row(s),
         MenuRow::submenu("Scaling", scaling_rows(s)),
-        MenuRow::toggle("Autocrop", MenuAction::ToggleAutocrop, s.autocrop),
         centring_row(s),
         MenuRow::submenu("CRT Shader", shader_rows(s)),
         shader_strength_row(s),
-        MenuRow::submenu("Screen Tint", tint_rows(s)),
         MenuRow::toggle("Fullscreen", MenuAction::ToggleFullscreen, s.fullscreen),
         MenuRow::toggle(
             "Status Bar",
             MenuAction::ToggleStatusBar,
             !s.status_bar_hidden,
         ),
-        track_display_row(s),
         // No value on the row: the tick in the child list already says
         // which front is on, and naming it here widens every row in the
         // category to fit the longest style name.
         MenuRow::submenu("Monitor Bezel", bezel_rows(s)),
         MenuRow::toggle("Performance", MenuAction::TogglePerfOverlay, s.perf_overlay),
-        MenuRow::toggle("VSync", MenuAction::ToggleVsync, s.vsync),
     ];
     // Frame Lock needs a display clock, which macOS and Windows provide.
     // The two latency switches share one row: the list is trimmed to the
@@ -1477,6 +1473,8 @@ fn run_ahead_rows(s: &MenuState) -> Vec<MenuRow> {
         .collect()
 }
 
+// Not offered at the moment: the Warp Settings category is off the menu.
+#[allow(dead_code)]
 fn warp_rows(s: &MenuState) -> Vec<MenuRow> {
     let limits = WarpSpeed::MENU_ORDER
         .iter()
@@ -2175,9 +2173,8 @@ mod tests {
         let rewind = find(emulation.children().expect("children"), "Rewind").expect("rewind");
         assert!(rewind.marks_state() && rewind.marked());
 
-        let warp = find(&rows, "Warp Settings").expect("warp");
-        let warp = find(warp.children().expect("children"), "Warp Speed").expect("warp speed");
-        assert!(warp.marks_state() && !warp.marked());
+        // The Warp Settings category is off the menu.
+        assert!(find(&rows, "Warp Settings").is_none());
     }
 
     /// Only the rows that put something else on the screen close the menu.
@@ -2198,7 +2195,7 @@ mod tests {
         assert!(!find(video, "Fullscreen").expect("fullscreen").closes_menu());
         // Every window toggle with a keyboard shortcut is reachable from
         // the menu too: the shortcut is the shortcut, not the only way.
-        for label in ["Status Bar", "Performance", "VSync"] {
+        for label in ["Status Bar", "Performance"] {
             let row = find(video, label).unwrap_or_else(|| panic!("{label} missing"));
             assert!(row.marks_state(), "{label} is not a toggle");
             assert!(!row.closes_menu(), "picking {label} closed the menu");
@@ -2210,32 +2207,17 @@ mod tests {
         let bezel = find(video, "Monitor Bezel").expect("monitor bezel");
         assert_eq!(bezel.value, None, "the bezel row widens its category");
         let styles = bezel.children().expect("bezel styles");
-        // The styles, then the scene's image picker and backdrop submenu.
-        assert_eq!(styles.len(), BezelStyle::MENU_ORDER.len() + 2);
+        // The styles, then the background shader submenu.
+        assert_eq!(styles.len(), BezelStyle::MENU_ORDER.len() + 1);
         for (row, style) in styles.iter().zip(BezelStyle::MENU_ORDER) {
             assert_eq!(row.label, style.menu_label());
             assert_eq!(row.menu_action(), Some(&MenuAction::SetBezel(style)));
             assert!(!row.closes_menu(), "picking a bezel style closed the menu");
         }
         assert!(styles[0].marked(), "the style in force is not marked");
-        let tint = find(video, "Screen Tint").expect("tint");
-        for row in tint.children().expect("tints") {
-            assert!(!row.closes_menu(), "picking {} closed the menu", row.label);
-        }
-        // The floppy counter's readout: every mode, the one in force marked.
-        let track = find(video, "Track Display").expect("track display");
-        assert!(track.enabled);
-        let modes = track.children().expect("track display modes");
-        assert_eq!(modes.len(), TrackDisplay::MENU_ORDER.len());
-        for (row, mode) in modes.iter().zip(TrackDisplay::MENU_ORDER) {
-            assert_eq!(row.label, mode.menu_label());
-            assert_eq!(row.menu_action(), Some(&MenuAction::SetTrackDisplay(mode)));
-            assert!(
-                !row.closes_menu(),
-                "picking a track display closed the menu"
-            );
-        }
-        assert!(modes[0].marked(), "the mode in force is not marked");
+        // Screen Tint and Track Display are fixed settings, off the menu.
+        assert!(find(video, "Screen Tint").is_none());
+        assert!(find(video, "Track Display").is_none());
 
         let save = find(&rows, "Save State").expect("save state");
         let save = save.children().expect("children");
@@ -2560,14 +2542,13 @@ mod tests {
             "Audio Settings",
             "Video Settings",
             "Input Settings",
-            "Warp Settings",
         ];
         let first = at(run[0]);
         assert_eq!(order[first..first + run.len()], run);
         for port in ["Serial Port", "Parallel Port", "PCMCIA Card"] {
             assert!(
-                at(port) > at("Warp Settings"),
-                "{port} before Warp Settings"
+                at(port) > at("Input Settings"),
+                "{port} before Input Settings"
             );
             assert!(at(port) < at("Recording"), "{port} after Recording");
         }

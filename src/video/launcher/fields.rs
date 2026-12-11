@@ -97,7 +97,6 @@ pub const TABS: &[LauncherTab] = &[
     LauncherTab::Input,
     LauncherTab::Netplay,
     LauncherTab::IoPorts,
-    LauncherTab::Zorro,
     LauncherTab::AvAudio,
 ];
 
@@ -114,7 +113,6 @@ pub(super) const WHDLOAD_TABS: &[LauncherTab] = &[
     LauncherTab::Input,
     LauncherTab::Netplay,
     LauncherTab::IoPorts,
-    LauncherTab::Zorro,
     LauncherTab::WhdloadLibrary,
     LauncherTab::AvAudio,
 ];
@@ -164,7 +162,7 @@ impl LauncherTab {
             LauncherTab::Input => "Input",
             LauncherTab::Netplay => "Netplay",
             LauncherTab::Zorro => "Zorro",
-            LauncherTab::AvAudio => "A/V & Emu",
+            LauncherTab::AvAudio => "Emulation Tweaks",
             LauncherTab::AvVideo => "Video",
             LauncherTab::AvDisplay => "Display",
             LauncherTab::AvEmulation => "Emulation",
@@ -273,16 +271,13 @@ impl LauncherTab {
 /// The Storage tab's top nav links (its sub-pages), left to right.
 pub(super) const STORAGE_NAV: &[(&str, LauncherTab)] = &[
     // The first row is the hardware -- what a machine can have attached.
-    ("CD", LauncherTab::Cd),
     ("Host Folder", LauncherTab::HostFs),
     ("Host Disk", LauncherTab::HostDisk),
-    ("Lide", LauncherTab::Lide),
     // Four to a row, so Copperline HD and SF2000 SD wrap onto the second
     // alongside what is done with the hardware above: the boot order
     // across everything, and the one entry that makes something rather
     // than attaching something.
     ("Copperline HD", LauncherTab::Copperhf),
-    ("SF2000 SD", LauncherTab::Sf2000Sd),
     ("Boot Priority", LauncherTab::BootPriority),
     ("Create Image...", LauncherTab::CreateFloppy),
 ];
@@ -310,8 +305,6 @@ pub(super) const CREATE_NAV: &[(&str, LauncherTab)] = &[
 pub(super) const IO_NAV: &[(&str, LauncherTab)] = &[
     ("Serial Port", LauncherTab::IoPorts),
     ("Parallel Port", LauncherTab::IoParallel),
-    ("Networking", LauncherTab::IoNetworking),
-    ("Audio", LauncherTab::IoAudio),
 ];
 
 /// The A/V & Emu categories, left to right (matching "A/V"). `AvAudio` is the
@@ -320,7 +313,6 @@ pub(super) const AV_NAV: &[(&str, LauncherTab)] = &[
     ("Audio", LauncherTab::AvAudio),
     ("Video", LauncherTab::AvVideo),
     ("Display", LauncherTab::AvDisplay),
-    ("Emulation", LauncherTab::AvEmulation),
     // Four to a row, so these two wrap onto a second.
     ("Paths", LauncherTab::AvPaths),
     ("Recording", LauncherTab::AvRecording),
@@ -913,16 +905,14 @@ pub(super) fn cartridge_label(model: Option<crate::cartridge::CartridgeModel>) -
     model.map_or("None", |m| m.display_name())
 }
 
-pub(super) const SYSTEM_ROWS: [Row; 9] = [
+// Agnus, Denise, the clock and the RTG card are not offered: the chipset
+// above picks the chips, the clock is always fitted and there is no RTG
+// card (see `MachineSetup::apply_house_settings`).
+pub(super) const SYSTEM_ROWS: [Row; 4] = [
     row(F::Chipset, "Chipset", Cycle),
-    row(F::Agnus, "Agnus", Cycle),
-    row(F::Denise, "Denise", Cycle),
     row(F::Video, "Video", Cycle),
-    row(F::Rtc, "Real-time clock", Cycle),
     row(F::Identify, "Identify board", Cycle),
-    row(F::Rtg, "RTG card", Cycle),
     row(F::Cartridge, "Freezer cartridge", Cycle),
-    row(F::CartridgeRom, "Cartridge ROM", PathRow),
 ];
 pub(super) const CPU_ROWS: [Row; 7] = [
     row(F::Cpu, "CPU", Cycle),
@@ -933,34 +923,23 @@ pub(super) const CPU_ROWS: [Row; 7] = [
     row(F::Jit, "JIT accelerator", Cycle),
     row(F::JitSpeed, "JIT speed", Cycle),
 ];
-pub(super) const MEMORY_ROWS: [Row; 8] = [
+pub(super) const MEMORY_ROWS: [Row; 3] = [
     row(F::ChipRam, "Chip RAM", Cycle),
     row(F::FastRam, "Fast RAM", Cycle),
     row(F::SlowRam, "Slow RAM", Cycle),
-    // Below the sizes most people came for: what the bits hold at
-    // power-on, and (only while the fill is Fixed) the word they hold.
-    row(F::RamInit, "Power-on fill", Cycle),
-    row(F::RamPattern, "Fill pattern", RowKind::Text),
-    row(F::MbRam, "Motherboard RAM", Cycle),
-    row(F::AccelRam, "Accelerator RAM", Cycle),
-    row(F::Z3Ram, "Zorro III RAM", Cycle),
 ];
 // The Kickstart row carries its identification beneath it -- what the
 // chosen image checksums to, split into Name / Version / Revision lines
 // ("Kickstart", "3.1", "40.68"), since a ROM file's name says only what
 // its dumper called it. The lines stand whether or not an image is
 // loaded; a blank value means an empty (or unrecognised) slot.
-pub(super) const ROM_ROWS: [Row; 9] = [
-    section_header("Primary ROM:"),
-    row(F::Rom, "  Kickstart ROM", PathRow),
+pub(super) const ROM_ROWS: [Row; 5] = [
+    row(F::Rom, "Kickstart ROM", PathRow),
     // The label picks which fact the line carries.
     row(F::Rom, "Name", RowKind::RomInfo),
     row(F::Rom, "Version", RowKind::RomInfo),
     row(F::Rom, "Revision", RowKind::RomInfo),
-    section_header("Extended ROM:"),
-    row(F::ExtendedRom, "  Extended ROM", PathRow),
-    section_header("CD32 Full Motion Video:"),
-    row(F::FmvRom, "  FMV module ROM", PathRow),
+    row(F::CartridgeRom, "Action Replay ROM", PathRow),
 ];
 // Each drive is a greyed "DFn:" heading with its settings indented under it. The
 // heading is keyed on the drive's image field so `row_hidden` drops it along
@@ -998,12 +977,9 @@ pub(super) const FLOPPY_BRIDGE_ROWS: [Row; 7] = [
     row(F::BridgeReadMode, "Read mode", Cycle),
     row(F::BridgeReplaySpeed, "Replay speed", Cycle),
 ];
-pub(super) const STORAGE_ROWS: [Row; 12] = [
+pub(super) const STORAGE_ROWS: [Row; 9] = [
     row(F::IdeMaster, "IDE master", Drive),
     row(F::IdeSlave, "IDE slave", Drive),
-    row(F::ScsiController, "SCSI controller", Cycle),
-    row(F::ScsiRom, "SCSI boot ROM", PathRow),
-    row(F::ScsiRomOdd, "SCSI ROM (odd)", PathRow),
     row(F::ScsiUnit0, "SCSI unit 0", Drive),
     row(F::ScsiUnit1, "SCSI unit 1", Drive),
     row(F::ScsiUnit2, "SCSI unit 2", Drive),
@@ -1242,28 +1218,20 @@ pub(super) const SOUND_ROWS: [Row; 1] = [row(F::Toccata, "  Toccata", Cycle)];
 // The emulated picture, in signal order -- what the monitor is fed and how
 // it is drawn -- with the shader pair last, since strength greys off the
 // shader. The host window's own settings are DISPLAY_ROWS.
-pub(super) const VIDEO_ROWS: [Row; 10] = [
+pub(super) const VIDEO_ROWS: [Row; 5] = [
     row(F::Bezel, "Monitor bezel", Cycle),
-    row(F::Overscan, "Overscan", Cycle),
-    row(F::PixelAspect, "Pixel aspect", Cycle),
     row(F::Scaling, "Scaling", Cycle),
-    row(F::Autocrop, "Autocrop", Cycle),
-    row(F::Deinterlace, "Deinterlace", Cycle),
-    row(F::Tint, "Screen tint", Cycle),
     row(F::Phosphor, "Phosphor", Cycle),
     row(F::Shader, "CRT shader", Cycle),
     row(F::ShaderStrength, "Shader strength", Cycle),
 ];
 
 // The host window and its furniture, as distinct from the picture inside it.
-pub(super) const DISPLAY_ROWS: [Row; 12] = [
+pub(super) const DISPLAY_ROWS: [Row; 8] = [
     row(F::StartFullscreen, "Start fullscreen", Cycle),
-    row(F::HostMonitor, "Host monitor", Cycle),
     row(F::WindowPosition, "Window position", RowKind::Text),
     row(F::ShowStatusBar, "Status bar", Cycle),
-    row(F::TrackDisplay, "Track display", Cycle),
     row(F::PerfOverlay, "Perf overlay", Cycle),
-    row(F::Vsync, "VSync", Cycle),
     row(F::MenuScale, "Menu size", Cycle),
     // The scene behind the picture, when "Monitor bezel" is Scene. One
     // image serves both rows, so a monitor and a fullscreen bezel are
@@ -1271,53 +1239,21 @@ pub(super) const DISPLAY_ROWS: [Row; 12] = [
     // only.
     row(F::SceneMonitor, "Scene: monitor only", Cycle),
     row(F::SceneTheme, "Scene: fullscreen", Cycle),
-    row(F::Scene, "Scene image", PathRow),
-    row(F::SceneBackdrop, "Scene backdrop", Cycle),
+    row(F::SceneBackdrop, "Background shader", Cycle),
 ];
-pub(super) const AUDIO_ROWS: [Row; 7] = [
+pub(super) const AUDIO_ROWS: [Row; 5] = [
     row(F::AudioDevice, "Audio output", Cycle),
-    row(F::AudioChannelMode, "Channel mode", Cycle),
     row(F::AudioStereoSeparation, "Stereo separation", Cycle),
-    row(F::AudioFilter, "Audio filter", Cycle),
     row(F::FloppySounds, "Floppy sounds", Cycle),
     row(F::FloppyVolume, "Floppy volume", Cycle),
     // The default set, or a WinUAE-format sample set from the floppy sounds
     // folder (`crate::paths::floppy_sounds_dir`).
     row(F::FloppySoundSet, "Floppy sound set", Cycle),
 ];
-// The last two rows are the period mechanics every `[ide]`, `[scsi]` and
-// `[lide]` hard disk is timed with (written as each section's `timing`) and
-// whether timed drives spin up at power-on: machine behaviour like the warp
-// rows, kept here because the Storage page's twelve rows are spoken for.
-#[cfg(not(feature = "game-library"))]
-pub(super) const EMULATION_ROWS: [Row; 10] = [
-    row(F::PowerOn, "Power on startup", Cycle),
-    row(F::AutoLaunch, "Run on startup", Cycle),
-    row(F::RealtimePriority, "Realtime priority", Cycle),
-    row(F::PacingBudget, "Pacing budget", Cycle),
-    row(F::Warp, "Warp speed", Cycle),
-    row(F::WarpInputYield, "Warp yields to input", Cycle),
-    row(F::WarpBoot, "Warp boot", Cycle),
-    row(F::WarpBootIdle, "Warp boot idle", Cycle),
-    row(F::DriveTiming, "Hard drive timing", Cycle),
-    row(F::DriveSpinUp, "Drive spin-up", Cycle),
-];
-#[cfg(feature = "game-library")]
-pub(super) const EMULATION_ROWS: [Row; 11] = [
-    row(F::PowerOn, "Power on startup", Cycle),
-    row(F::AutoLaunch, "Run on startup", Cycle),
-    row(F::RealtimePriority, "Realtime priority", Cycle),
-    row(F::PacingBudget, "Pacing budget", Cycle),
-    row(F::Warp, "Warp speed", Cycle),
-    row(F::WarpInputYield, "Warp yields to input", Cycle),
-    row(F::WarpBoot, "Warp boot", Cycle),
-    row(F::WarpBootIdle, "Warp boot idle", Cycle),
-    row(F::DriveTiming, "Hard drive timing", Cycle),
-    row(F::DriveSpinUp, "Drive spin-up", Cycle),
-    // Off, the strip loses its WHDLoad entry and the pages behind it stop
-    // doing anything at all -- no database read, no cover worker, no scan.
-    row(F::WhdloadEnabled, "WHDLoad", Cycle),
-];
+// Nothing on this page is offered any more: every setting it held is fixed
+// (see `MachineSetup::apply_house_settings`), and the category is off the
+// nav row.
+pub(super) const EMULATION_ROWS: [Row; 0] = [];
 /// The Paths page. Every row is optional: cleared, it inherits, and the
 /// value shown is the directory that would be used. Nothing here describes
 /// the machine, so none of it round-trips through [`RawConfig`].
@@ -1428,13 +1364,11 @@ pub(super) const INTERNET_NETPLAY_ROWS: [Row; 12] = [
     row(F::NetplayCopySpectatorCode, "", RowKind::Action),
 ];
 
-pub(super) const INPUT_ROWS: [Row; 6] = [
+pub(super) const INPUT_ROWS: [Row; 4] = [
     row(F::Port1Device, "Port 1", Cycle),
     row(F::Port2Device, "Port 2", Cycle),
     row(F::Joystick, "Joystick input", Cycle),
     row(F::MouseSensitivity, "Mouse sensitivity", Cycle),
-    row(F::MouseCapture, "Mouse capture", Cycle),
-    row(F::MiddleClickRelease, "Middle to release", Cycle),
 ];
 
 /// The rows shown on a tab, top to bottom. Most tabs are fixed and borrow their
@@ -1599,19 +1533,7 @@ pub(super) fn parallel_rows(parallel_device: ParallelDevice) -> &'static [Row] {
 }
 
 /// Machine models offered in the selector strip, roughly chronological.
-pub const MODELS: [MachineModel; 11] = [
-    MachineModel::A1000,
-    MachineModel::A500Ocs,
-    MachineModel::A500,
-    MachineModel::A2000,
-    MachineModel::A500Plus,
-    MachineModel::A600,
-    MachineModel::A1200,
-    MachineModel::A3000,
-    MachineModel::A4000,
-    MachineModel::Cdtv,
-    MachineModel::Cd32,
-];
+pub const MODELS: [MachineModel; 2] = [MachineModel::A500, MachineModel::A1200];
 
 // --- value preset lists for the cycle/stepper controls -------------------
 
@@ -1638,18 +1560,8 @@ pub(super) const DENISE_CHOICES: [Option<DeniseRevision>; 4] = [
     Some(DeniseRevision::AgaLisa),
 ];
 pub(super) const VIDEO_CHOICES: [VideoStandard; 2] = [VideoStandard::Pal, VideoStandard::Ntsc];
-pub(super) const CPUS: [CpuModel; 10] = [
-    CpuModel::M68000,
-    CpuModel::M68010,
-    CpuModel::M68EC020,
-    CpuModel::M68020,
-    CpuModel::M68EC030,
-    CpuModel::M68030,
-    CpuModel::M68EC040,
-    CpuModel::M68040,
-    CpuModel::M68EC060,
-    CpuModel::M68060,
-];
+/// The A500's 68000, the A1200's 68020 and a 68040 as an overdrive.
+pub(super) const CPUS: [CpuModel; 3] = [CpuModel::M68000, CpuModel::M68020, CpuModel::M68040];
 /// Storage-idle thresholds for the Warp boot row, in emulated seconds.
 /// The threshold must outlast the boot's longest storage-quiet stretch
 /// (a big-RAM machine's MMU table build keeps the disk idle for seconds),

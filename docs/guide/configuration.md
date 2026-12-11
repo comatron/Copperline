@@ -154,7 +154,7 @@ range checks as the equivalent TOML fields:
 | `--floppy-replay-speed DFN SPEED` | `[floppy.dfN] replay_speed` | replay already-captured tracks at `fast` (the default, double speed) or `normal` (the platter's own) |
 | `--floppy-bridge-writable DFN` | `[floppy.dfN] write_protected = false` | allow writing to the real disk |
 | `--joystick MODE` | `[input] joystick` | `gamepad` (default), `keyboard` |
-| `--mouse-sensitivity N` | `[input] mouse_sensitivity` | `0`-`100` host mouse speed (`50` default = neutral multiplier) |
+| `--mouse-sensitivity N` | `[input] mouse_sensitivity` | `0`-`100` host mouse speed (`50` = neutral multiplier, default `20`) |
 | `--mouse-capture MODE` | `[input] mouse_capture` | when the host mouse is grabbed: `click` (default), `auto`, `manual` |
 | `--port1 DEVICE` | `[input] port1` | `mouse` (default), `gamepad-mouse`, `joystick`, `cd32`, `analogue`, `lightpen`, `none` |
 | `--port2 DEVICE` | `[input] port2` | the same devices except `gamepad-mouse`; default `joystick` (`cd32` on the CD32 profile) |
@@ -2246,9 +2246,9 @@ port2 = "joystick"        # same values except gamepad-mouse; default "cd32" on 
 # port3 = "joystick"      # parallel-port four-player adapter sockets:
 # port4 = "joystick"      #   joystick | none (see [parallel] joystick-adapter)
 joystick = "gamepad"      # "gamepad" (default) or "keyboard"
-mouse_sensitivity = 50    # host mouse speed 0-100 (50 default = neutral multiplier)
+mouse_sensitivity = 20    # host mouse speed 0-100 (50 = neutral multiplier, default 20)
 mouse_capture = "click"   # when to grab the mouse: click | auto | manual
-middle_click_release = false # middle click releases capture instead of reaching the guest
+middle_click_release = true # middle click releases capture instead of reaching the guest (default)
 autofire_hz = 0           # pulse a held fire button at this rate; 0 = off
 ```
 

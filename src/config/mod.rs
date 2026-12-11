@@ -488,7 +488,7 @@ pub struct Config {
     /// affecting this start-up value.
     pub joystick_input_mode: JoystickInputMode,
     /// Host mouse sensitivity, 0-100 (`[input] mouse_sensitivity` /
-    /// `--mouse-sensitivity`). 50 (default) is a neutral multiplier; 0 is a
+    /// `--mouse-sensitivity`). 50 is a neutral multiplier; the default is 20; 0 is a
     /// quarter speed and 100 quadruple, on an exponential scale. A host-input
     /// scale only -- it does not affect the emulated machine or scripted mouse
     /// input.
@@ -500,7 +500,7 @@ pub struct Config {
     /// focus, which suits any session where no host cursor is wanted.
     pub mouse_capture: MouseCapture,
     /// Release a captured host mouse with middle click (`[input]
-    /// middle_click_release`). Off by default, so middle click reaches the guest.
+    /// middle_click_release`). On by default.
     pub middle_click_release: bool,
     /// `[input] autofire_hz`: how fast a held fire button is pulsed, or 0 for
     /// off (the default). A host input convenience, not machine state -- the
@@ -3153,9 +3153,9 @@ impl Default for Config {
             status_bar: true,
             track_display: TrackDisplay::Track,
             joystick_input_mode: JoystickInputMode::Gamepad,
-            mouse_sensitivity: 50,
+            mouse_sensitivity: 20,
             mouse_capture: MouseCapture::Click,
-            middle_click_release: false,
+            middle_click_release: true,
             autofire_hz: 0,
             port_devices: [PortDevice::Mouse, PortDevice::Joystick],
             parallel_joysticks: [false; 2],
