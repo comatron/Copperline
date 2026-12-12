@@ -40,6 +40,7 @@ use zerocopy::{Immutable, IntoBytes};
 const SCANLINES_WGSL: &str = include_str!("shaders/scanlines.wgsl");
 const MASK_WGSL: &str = include_str!("shaders/mask.wgsl");
 const CRT_WGSL: &str = include_str!("shaders/crt.wgsl");
+const LOTTES_WGSL: &str = include_str!("../../../assets/shaders/crt-lottes.wgsl");
 
 /// Largest custom shader accepted from disk. A window shader is a few
 /// kilobytes of WGSL; anything past a megabyte is a mistyped path.
@@ -94,7 +95,11 @@ pub(super) const FACE_CORNER_RADIUS: f32 = 0.0826;
 pub(super) fn face_curvature(kind: ShaderKind) -> f32 {
     match kind {
         ShaderKind::Crt => 0.30,
-        ShaderKind::Scanlines | ShaderKind::Mask | ShaderKind::None | ShaderKind::Custom => 0.0,
+        ShaderKind::Scanlines
+        | ShaderKind::Mask
+        | ShaderKind::None
+        | ShaderKind::Lottes
+        | ShaderKind::Custom => 0.0,
     }
 }
 
@@ -102,6 +107,7 @@ pub(super) fn face_curvature(kind: ShaderKind) -> f32 {
 const PRESET_SCANLINES: usize = 0;
 const PRESET_MASK: usize = 1;
 const PRESET_CRT: usize = 2;
+const PRESET_LOTTES: usize = 3;
 
 /// The CRT pass: one pipeline per preset, plus a user shader if one was
 /// loaded, and the bindings they share.
@@ -109,7 +115,7 @@ pub(super) struct CrtShader {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
-    presets: [wgpu::RenderPipeline; 3],
+    presets: [wgpu::RenderPipeline; 4],
     custom: Option<wgpu::RenderPipeline>,
     bind_group: Option<wgpu::BindGroup>,
     /// The texture the current bind group views, compared by identity:
@@ -323,6 +329,13 @@ impl CrtShader {
                 "crt_shader_crt",
                 target_format,
             ),
+            build_pipeline(
+                device,
+                &bind_group_layout,
+                LOTTES_WGSL,
+                "crt_shader_lottes",
+                target_format,
+            ),
         ];
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("crt_shader_sampler"),
@@ -360,6 +373,7 @@ impl CrtShader {
             ShaderKind::Scanlines => Some(&self.presets[PRESET_SCANLINES]),
             ShaderKind::Mask => Some(&self.presets[PRESET_MASK]),
             ShaderKind::Crt => Some(&self.presets[PRESET_CRT]),
+            ShaderKind::Lottes => Some(&self.presets[PRESET_LOTTES]),
             ShaderKind::Custom => self.custom.as_ref(),
         }
     }
@@ -603,7 +617,7 @@ fn preset_look(kind: ShaderKind) -> (f32, f32, f32) {
         ShaderKind::Crt => (1.0, face_curvature(kind), 0.15),
         // A user shader gets the frame geometry and the two knobs it can
         // sensibly honour; the preset look table means nothing to it.
-        ShaderKind::None | ShaderKind::Custom => (0.0, 0.0, 0.0),
+        ShaderKind::None | ShaderKind::Lottes | ShaderKind::Custom => (0.0, 0.0, 0.0),
     }
 }
 

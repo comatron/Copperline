@@ -1956,9 +1956,10 @@ pub(crate) fn parse_shader(s: &str) -> Result<ShaderMode> {
         "scanlines" => Ok(ShaderMode::Scanlines),
         "mask" => Ok(ShaderMode::Mask),
         "crt" => Ok(ShaderMode::Crt),
+        "lottes" => Ok(ShaderMode::Lottes),
         lower if lower.ends_with(".wgsl") => Ok(ShaderMode::Custom(PathBuf::from(s))),
         _ => Err(anyhow!(
-            "[display] shader must be \"none\", \"scanlines\", \"mask\", \"crt\", \
+            "[display] shader must be \"none\", \"scanlines\", \"mask\", \"crt\", \"lottes\", \
              or a \".wgsl\" file path, got {:?}",
             s
         )),

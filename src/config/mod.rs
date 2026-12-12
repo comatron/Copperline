@@ -689,6 +689,9 @@ pub enum ShaderMode {
     /// Scanlines and an aperture-grille phosphor mask together with
     /// tube curvature and a corner vignette: the full CRT look.
     Crt,
+    /// The built-in Lottes CRT shader (`assets/shaders/crt-lottes.wgsl`): a
+    /// soft scanline and shadow-mask look. The default.
+    Lottes,
     /// A user WGSL fragment shader loaded from this path at start-up.
     Custom(PathBuf),
 }
@@ -702,6 +705,7 @@ impl ShaderMode {
             ShaderMode::Scanlines => ShaderKind::Scanlines,
             ShaderMode::Mask => ShaderKind::Mask,
             ShaderMode::Crt => ShaderKind::Crt,
+            ShaderMode::Lottes => ShaderKind::Lottes,
             ShaderMode::Custom(_) => ShaderKind::Custom,
         }
     }
@@ -715,17 +719,19 @@ pub enum ShaderKind {
     Scanlines,
     Mask,
     Crt,
+    Lottes,
     Custom,
 }
 
 impl ShaderKind {
     /// Every shader, in the order a picker offers them. `Custom` is last
     /// because it is the one that depends on a file being configured.
-    pub const MENU_ORDER: [ShaderKind; 5] = [
+    pub const MENU_ORDER: [ShaderKind; 6] = [
         ShaderKind::None,
         ShaderKind::Scanlines,
         ShaderKind::Mask,
         ShaderKind::Crt,
+        ShaderKind::Lottes,
         ShaderKind::Custom,
     ];
 
@@ -738,6 +744,7 @@ impl ShaderKind {
             ShaderKind::Scanlines => "scanlines",
             ShaderKind::Mask => "mask",
             ShaderKind::Crt => "crt",
+            ShaderKind::Lottes => "lottes",
             ShaderKind::Custom => "custom",
         }
     }
@@ -754,6 +761,7 @@ impl ShaderKind {
             // Named for the monitor the preset is modelled on; the path of a
             // user shader is too long for a value column.
             ShaderKind::Crt => "CRT (1084)",
+            ShaderKind::Lottes => "CRT (Lottes)",
             ShaderKind::Custom => "Custom",
         }
     }
@@ -3131,7 +3139,7 @@ impl Default for Config {
             autocrop: false,
             deinterlace: true,
             phosphor: 0.0,
-            shader: ShaderMode::None,
+            shader: ShaderMode::Lottes,
             shader_strength: 1.0,
             bezel: BezelStyle::None,
             bezel_stickers: None,

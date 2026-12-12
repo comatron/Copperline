@@ -1870,7 +1870,7 @@ fn run_configuration_screen(
         config::TvCentre::default(),
         config::resolve_deinterlace(true),
         config::resolve_phosphor(0.0),
-        config::resolve_shader(config::ShaderMode::None),
+        config::resolve_shader(config::ShaderMode::Lottes),
         config::resolve_shader_strength(1.0),
         config::resolve_bezel(config::BezelStyle::None),
         config::resolve_bezel_stickers(None),

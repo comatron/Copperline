@@ -1648,8 +1648,9 @@ fn display_deinterlace_parses_and_defaults_on() -> Result<()> {
 }
 
 #[test]
-fn display_shader_parses_presets_and_defaults_to_none() -> Result<()> {
-    assert_eq!(parse_config("")?.shader, ShaderMode::None);
+fn display_shader_parses_presets_and_defaults_to_lottes() -> Result<()> {
+    assert_eq!(parse_config("")?.shader, ShaderMode::Lottes);
+    assert_eq!(parse_shader("Lottes")?, ShaderMode::Lottes);
     assert_eq!(parse_shader(" None ")?, ShaderMode::None);
     // "off" is the label spelling, and must parse back to the same mode.
     assert_eq!(parse_shader("off")?, ShaderMode::None);

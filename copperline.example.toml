@@ -819,8 +819,8 @@ video = "PAL"
 # phosphor: CRT persistence fraction (0.0-0.95, default 0.0): fuses
 # field-rate flicker/dither like a real tube at the cost of a slight
 # motion trail.
-# shader: GPU shader pass over the window image. "none" (default),
-# the built-in CRT presets "scanlines", "mask" and "crt", or the path of a
+# shader: GPU shader pass over the window image. "lottes" (default),
+# "none", the built-in CRT presets "scanlines", "mask" and "crt", or the path of a
 # .wgsl file to load a shader of your own (see
 # docs/guide/configuration.md). This is a window-display effect only:
 # interactive screenshots include it; scheduled screenshots, frame dumps,

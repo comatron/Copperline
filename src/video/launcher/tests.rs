@@ -4342,7 +4342,8 @@ fn floppy_rows_hidden_until_wired() {
 fn shader_strength_greys_when_shader_off() {
     use LauncherField as F;
     let mut s = MachineSetup::default();
-    // The shader is off by default, so its strength does nothing and greys.
+    s.shader = ShaderMode::None;
+    // With the shader off its strength does nothing and greys.
     assert_eq!(s.value_label(F::Shader), "Disabled");
     assert_eq!(s.disabled_reason(F::ShaderStrength), Some("Disabled"));
     assert!(!s.applies(F::ShaderStrength));
@@ -5737,20 +5738,27 @@ fn serial_midi_settings_round_trip_through_raw() {
 #[test]
 fn shader_cycles_the_presets_and_round_trips_through_raw() {
     let mut s = MachineSetup::default();
-    // Off is the baseline, so nothing is written for it.
-    assert_eq!(s.value_label(LauncherField::Shader), "Disabled");
+    // Lottes is the baseline, so nothing is written for it.
+    assert_eq!(s.value_label(LauncherField::Shader), "CRT (Lottes)");
     assert_eq!(s.to_raw().display.shader, None);
 
     // With no user shader configured the picker offers the presets only,
-    // and wraps straight back to Off.
-    for expected in ["Scanlines", "Mask", "CRT (1084)", "Disabled"] {
+    // and wraps straight back to the start.
+    for expected in [
+        "Disabled",
+        "Scanlines",
+        "Mask",
+        "CRT (1084)",
+        "CRT (Lottes)",
+    ] {
         s.cycle(LauncherField::Shader, true);
         assert_eq!(s.value_label(LauncherField::Shader), expected);
     }
-    // Backwards from Off lands on the last preset, not on Custom.
+    // Backwards from Lottes lands on the preset before it, not on Custom.
     s.cycle(LauncherField::Shader, false);
     assert_eq!(s.shader, ShaderMode::Crt);
 
+    s.cycle(LauncherField::Shader, true);
     s.cycle(LauncherField::Shader, true);
     s.cycle(LauncherField::Shader, true);
     assert_eq!(s.shader, ShaderMode::Scanlines);
@@ -5768,7 +5776,7 @@ fn shader_cycles_the_presets_and_round_trips_through_raw() {
 
     // Switching machine profile returns it to the profile default.
     s.select_model(Some(MachineModel::A1200));
-    assert_eq!(s.shader, ShaderMode::None);
+    assert_eq!(s.shader, ShaderMode::Lottes);
 }
 
 #[test]
@@ -5795,7 +5803,7 @@ fn a_configured_user_shader_stays_in_the_shader_cycle() {
     // back keeps its path.
     s.cycle(LauncherField::Shader, true);
     assert_eq!(s.shader, ShaderMode::None);
-    for _ in 0..4 {
+    for _ in 0..5 {
         s.cycle(LauncherField::Shader, true);
     }
     assert_eq!(s.shader, custom);
@@ -5823,6 +5831,7 @@ fn every_shader_name_parses_back_to_its_own_mode() {
         ShaderMode::Scanlines,
         ShaderMode::Mask,
         ShaderMode::Crt,
+        ShaderMode::Lottes,
         ShaderMode::Custom(PathBuf::from("shaders/Aperture.wgsl")),
     ] {
         let name = shader_name(&mode);

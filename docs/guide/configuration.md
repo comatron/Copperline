@@ -1327,7 +1327,7 @@ scaling = "smooth"    # "smooth" (default, aspect fit) or "integer" (whole multi
 autocrop = false      # crop the window to the programmed display window (default false)
 deinterlace = true    # motion-adaptive interlace weaving (default true)
 phosphor = 0.0        # CRT persistence fraction, 0.0 (off) to 0.95
-shader = "none"       # "none" (default), "scanlines", "mask", "crt", or a .wgsl file
+shader = "lottes"     # "lottes" (default), "none", "scanlines", "mask", "crt", or a .wgsl file
 shader_strength = 1.0 # how strongly the shader is mixed in, 0.0-1.0
 bezel = "off"         # monitor front: "off" (default), "1084", "classic", or "scene"
 # scene = "rooms/a500.png"     # image for bezel = "scene" (default: none)
@@ -1608,6 +1608,10 @@ look a phosphor trail on its own cannot give. Three presets are built in:
   phosphor triads keyed to physical window pixels, so the mask keeps its
   size whatever the Amiga resolution behind it, again
   brightness-compensated.
+- `"lottes"` (the default) -- the built-in port of Timothy Lottes's public-domain
+  "CRTS" shader: soft scanlines, a shadow mask, a slight tube warp and rounded
+  corners, all faded in by `shader_strength`. It is `assets/shaders/crt-lottes.wgsl`
+  compiled in, so no file is needed.
 - `"crt"` -- all of it, modelled on the 1084 the Amiga shipped with: a
   bowed tube face, scanlines, an aperture grille, and a corner vignette,
   faded in together. The face geometry is taken from the datasheet of the
