@@ -80,6 +80,7 @@ The app shortcut modifier is `Cmd` on macOS and `Alt` on Linux/Windows.
 | `Cmd+Shift+>` / `Cmd+Shift+<` | `Alt+Shift+>` / `Alt+Shift+<` | Raise / lower the host mouse sensitivity (also the launcher's Input tab) |
 | `Cmd+F` | `Alt+F` | Toggle fullscreen on / off |
 | `Cmd+Shift+F` | `Alt+Shift+F` | Show / hide the status bar |
+| (none) | `Alt+H` | Switch the display to the refresh rate the start-up hint suggested (Windows; see [Display refresh hint](#display-refresh-hint)) |
 | `Cmd+P` | `Alt+P` | Toggle the [performance overlay](#performance-overlay) (`[display] perf_overlay` sets the start-up value) |
 | `Cmd+W` | `Alt+W` | Toggle Warp Speed (turbo) on / off; one press also ends every warp a control client, a GDB client, the guest, or a boot phase engaged |
 | `Cmd+Shift+W` | `Alt+Shift+W` | Cycle the Warp Speed limit: 2x, 4x, 8x, 16x, Max |
@@ -2027,3 +2028,16 @@ Saved maps live next to the gamepad calibrations, in
 Deleting the file restores the defaults.
 
 While the pop-up menu or the configuration screen is up, the machine is held and silent, so drawing them cannot starve the sound.
+
+(display-refresh-hint)=
+## Display refresh hint
+
+A few seconds into a run Copperline says how the display's refresh rate suits
+the machine. PAL (50 Hz) is at its best on a 100 Hz display, NTSC (59.94 Hz)
+on 120 or 240 Hz: each emulated frame then stays up a whole number of
+refreshes and the frame lock can time it for the lowest latency. A display at
+the machine's own rate (50 / 60 Hz) runs at normal speed only, and one that
+fits neither (PAL on 60 or 120 Hz) shows uneven motion. The message is
+amber unless the rate is right. On Windows, when the display offers a better
+rate at its current resolution, `Alt+H` switches to it until Copperline
+exits; elsewhere the message points to the system's display settings.

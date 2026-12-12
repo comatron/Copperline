@@ -749,6 +749,14 @@ fn mouse_sensitivity_factor(sensitivity: u8) -> f64 {
 }
 /// How long a transient on-screen overlay message (screenshot saved,
 /// disk swapped) stays visible.
+/// Where the refresh-rate advice stands: given once per run.
+#[derive(Default)]
+struct RefreshHintState {
+    shown: bool,
+    /// The refresh Alt+H switches to, while one is on offer.
+    offer: Option<u32>,
+}
+
 const OSD_DURATION: std::time::Duration = std::time::Duration::from_millis(2500);
 
 /// How long the pad's Quit hotkey (Select on the standard layout, a
@@ -1836,6 +1844,8 @@ pub struct App {
     vsync: bool,
     /// Frame timing against the display's refresh (`[display] frame_lock`).
     frame_lock: frame_lock::FrameLock,
+    /// The one-time advice on the display's refresh (see `refresh_hint`).
+    refresh_hint: RefreshHintState,
     /// Beam racing on the shader/bezel path (`COPPERLINE_BEAM_RACE`).
     race: beam_race::BeamRace,
     /// A latency auto-tune in progress.
@@ -3689,6 +3699,7 @@ impl App {
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
+            refresh_hint: RefreshHintState::default(),
             perf: PerfOverlay::default(),
             tint,
             tint_lut: tint_lut(tint),
@@ -5874,6 +5885,11 @@ impl ApplicationHandler for App {
                         self.toggle_bezel();
                         self.persist_settings();
                     }
+                    (KeyCode::KeyH, ElementState::Pressed)
+                        if host_shortcut_modifier_pressed(self.modifiers) =>
+                    {
+                        self.switch_display_refresh();
+                    }
                     (KeyCode::KeyP, ElementState::Pressed)
                         if host_shortcut_modifier_pressed(self.modifiers) =>
                     {
@@ -7557,6 +7573,7 @@ impl ApplicationHandler for App {
         // emulating a frame so it could be presented at once. Its wait is
         // served here, ahead of input sampling, in short naps that keep the
         // event loop delivering redraws and host input meanwhile.
+        self.check_refresh_hint(running && !calibrating);
         let locked = self.frame_lock_timing(running && !calibrating);
         self.emu
             .set_external_pacing(locked.map(|(_, cadence)| cadence.speed));
@@ -9379,6 +9396,7 @@ mod monitors;
 #[cfg(feature = "mt32")]
 mod mt32panel;
 mod native_dialog;
+mod refresh_hint;
 pub(crate) mod scene;
 pub use monitors::print_monitors;
 mod output_capture;

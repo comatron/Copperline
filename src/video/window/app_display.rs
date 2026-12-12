@@ -772,6 +772,82 @@ impl App {
 
     /// The display clock and cadence the next frame is to be timed against,
     /// or `None` while the frame lock has to stand aside.
+    /// Once, a few emulated seconds in: say whether the display's refresh
+    /// suits the machine's frame rate (see `refresh_hint`).
+    pub(super) fn check_refresh_hint(&mut self, running: bool) {
+        if self.refresh_hint.shown || !running || self.headless_capture_active() {
+            return;
+        }
+        let bus = self.emu.bus();
+        let (frames, seconds) = (bus.emulated_frames(), bus.emulated_seconds());
+        if seconds < 4.0 || frames == 0 {
+            return;
+        }
+        let pal = frames as f64 / seconds < 55.0;
+        let Some(render) = self.render.as_ref() else {
+            return;
+        };
+        let Some(millihertz) = render
+            .window
+            .current_monitor()
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+        else {
+            return;
+        };
+        self.refresh_hint.shown = true;
+        let rates = self.display_rates();
+        let advice = refresh_hint::advise(pal, f64::from(millihertz) / 1000.0, &rates);
+        let can_switch = cfg!(windows) && advice.better.is_some();
+        self.refresh_hint.offer = advice.better.filter(|_| can_switch);
+        let (text, short) = advice.message(pal, can_switch);
+        info!("refresh hint: {text}");
+        self.show_osd_with_short(text, &short);
+        if let Some(osd) = self.osd.as_mut() {
+            osd.expires_at = Instant::now() + std::time::Duration::from_secs(9);
+            osd.warning = advice.verdict != refresh_hint::Verdict::Optimal;
+        }
+    }
+
+    /// The refresh rates the window's display offers at its resolution
+    /// (Windows only; empty elsewhere).
+    fn display_rates(&self) -> Vec<u32> {
+        #[cfg(windows)]
+        if let Some(display) = self.window_display() {
+            return refresh_hint::host::rates(&display);
+        }
+        Vec::new()
+    }
+
+    #[cfg(windows)]
+    fn window_display(&self) -> Option<refresh_hint::host::Display> {
+        let id = window_hwnd(&self.render.as_ref()?.window)?;
+        refresh_hint::host::display_of(id)
+    }
+
+    /// Alt+H: switch the display to the refresh the hint offered.
+    pub(super) fn switch_display_refresh(&mut self) {
+        let Some(hz) = self.refresh_hint.offer else {
+            self.show_osd("No display refresh switch on offer");
+            return;
+        };
+        #[cfg(windows)]
+        {
+            let done = self
+                .window_display()
+                .is_some_and(|display| refresh_hint::host::set_rate(&display, hz));
+            if done {
+                self.refresh_hint.offer = None;
+                self.show_osd(format!(
+                    "Display switched to {hz} Hz until Copperline exits"
+                ));
+            } else {
+                self.warn_osd_any(format!("The display would not switch to {hz} Hz"));
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = hz;
+    }
+
     pub(super) fn frame_lock_timing(
         &mut self,
         running: bool,
@@ -1862,6 +1938,15 @@ fn window_display_id(window: &Window) -> Option<u32> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as u32),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn window_hwnd(window: &Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
     }
 }

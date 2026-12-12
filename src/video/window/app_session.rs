@@ -2131,6 +2131,15 @@ impl App {
 
     /// Say something that did not go as asked, in amber. Otherwise as
     /// [`Self::show_osd`].
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn warn_osd_any(&mut self, text: impl Into<String>) {
+        self.show_osd(text);
+        if let Some(osd) = self.osd.as_mut() {
+            osd.warning = true;
+        }
+    }
+
+    /// As [`Self::warn_osd_any`], for the sound features.
     #[cfg(any(feature = "mt32", feature = "coppersynth"))]
     pub(super) fn warn_osd(&mut self, text: impl Into<String>) {
         self.osd = Some(Osd {
