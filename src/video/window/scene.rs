@@ -68,6 +68,9 @@ impl Library {
     }
 }
 
+/// Pack artwork that is not offered (lower-case file names).
+const LEFT_OUT: [&str; 1] = ["commodore c1084s-d2.png"];
+
 /// How deep [`scan_library`] looks.
 const SCAN_DEPTH: usize = 8;
 
@@ -146,7 +149,7 @@ fn walk(dir: &Path, depth: usize, within: Option<SceneKind>, lib: &mut Library) 
             }
             continue;
         }
-        if !name.ends_with(".png") {
+        if !name.ends_with(".png") || LEFT_OUT.contains(&name.as_str()) {
             continue;
         }
         match within {
