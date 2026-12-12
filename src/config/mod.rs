@@ -473,7 +473,8 @@ pub struct Config {
     /// Initial top-left window position in logical pixels relative to the
     /// selected host monitor (`[display] position` / `--window-position`).
     pub window_position: Option<[i32; 2]>,
-    /// Show the status bar at start (`[display] status_bar`, or
+    /// Show the status bar at start (`[display] status_bar`, default false:
+    /// a middle click brings it up with the mouse release, or
     /// `--show-status-bar` / `--hide-status-bar`). `Cmd+Shift+F` /
     /// `Alt+Shift+F` toggles it live.
     pub status_bar: bool,
@@ -3158,7 +3159,7 @@ impl Default for Config {
             maximized: false,
             monitor: HostMonitor::Auto,
             window_position: None,
-            status_bar: true,
+            status_bar: false,
             track_display: TrackDisplay::Track,
             joystick_input_mode: JoystickInputMode::Gamepad,
             mouse_sensitivity: 20,

@@ -712,6 +712,11 @@ pub fn build(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("Audio Settings", audio_rows(s)),
         MenuRow::submenu("Video Settings", video_rows(s)),
         MenuRow::submenu("Input Settings", input_rows(s)),
+        MenuRow::toggle(
+            "Status Bar",
+            MenuAction::ToggleStatusBar,
+            !s.status_bar_hidden,
+        ),
     ];
 
     // A port with nothing on it has nothing to set, so it contributes no
@@ -1079,11 +1084,6 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
         MenuRow::submenu("CRT Shader", shader_rows(s)),
         shader_strength_row(s),
         MenuRow::toggle("Fullscreen", MenuAction::ToggleFullscreen, s.fullscreen),
-        MenuRow::toggle(
-            "Status Bar",
-            MenuAction::ToggleStatusBar,
-            !s.status_bar_hidden,
-        ),
         // No value on the row: the tick in the child list already says
         // which front is on, and naming it here widens every row in the
         // category to fit the longest style name.
@@ -2202,9 +2202,12 @@ mod tests {
         let video = find(&rows, "Video Settings").expect("video");
         let video = video.children().expect("children");
         assert!(!find(video, "Fullscreen").expect("fullscreen").closes_menu());
+        // The status bar toggle sits in the root of the menu.
+        let bar = find(&rows, "Status Bar").expect("status bar in the root");
+        assert!(bar.marks_state() && !bar.closes_menu());
         // Every window toggle with a keyboard shortcut is reachable from
         // the menu too: the shortcut is the shortcut, not the only way.
-        for label in ["Status Bar", "Performance"] {
+        for label in ["Performance"] {
             let row = find(video, label).unwrap_or_else(|| panic!("{label} missing"));
             assert!(row.marks_state(), "{label} is not a toggle");
             assert!(!row.closes_menu(), "picking {label} closed the menu");

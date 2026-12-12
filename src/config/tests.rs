@@ -1466,25 +1466,25 @@ fn power_on_false_parses() -> Result<()> {
 
 #[test]
 fn display_fullscreen_and_status_bar_default_and_parse() -> Result<()> {
-    // Defaults: windowed, status bar shown.
+    // Defaults: windowed, status bar hidden.
     let cfg = parse_config("")?;
     assert!(!cfg.full_screen);
     assert!(!cfg.maximized);
-    assert!(cfg.status_bar);
-
-    let cfg = parse_config("[display]\nfull_screen = true\nstatus_bar = false\n")?;
-    assert!(cfg.full_screen);
     assert!(!cfg.status_bar);
+
+    let cfg = parse_config("[display]\nfull_screen = true\nstatus_bar = true\n")?;
+    assert!(cfg.full_screen);
+    assert!(cfg.status_bar);
 
     // CLI overrides.
     let overrides = ConfigOverrides {
         full_screen: Some(true),
-        status_bar: Some(false),
+        status_bar: Some(true),
         ..Default::default()
     };
     let cfg = load_overrides(&overrides)?;
     assert!(cfg.full_screen);
-    assert!(!cfg.status_bar);
+    assert!(cfg.status_bar);
     Ok(())
 }
 

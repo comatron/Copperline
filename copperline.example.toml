@@ -916,7 +916,7 @@ video = "PAL"
 # position = [100, 80]
 # window_scale = 1.0
 # title = "{app} {version} · {machine} · {rom}"
-# status_bar = true
+# status_bar = false
 # track_display = "track"
 # vsync = true
 #

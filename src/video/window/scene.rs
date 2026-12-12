@@ -442,8 +442,8 @@ fn bled(hole: (u32, u32, u32, u32), w: u32, h: u32) -> (u32, u32, u32, u32) {
 /// The box a monitor is scaled to fit, as fractions of the display area:
 /// left, top, width, height. Measured from the reference picture: the monitor
 /// fills at most 61.8% of the width and 83.7% of the height, centred, its
-/// bottom edge 9.7% above the bottom of the window.
-const DEVICE_BOX: (f32, f32, f32, f32) = (0.1911, 0.0661, 0.6182, 0.8372);
+/// bottom edge on the bottom of the window.
+const DEVICE_BOX: (f32, f32, f32, f32) = (0.1911, 0.1628, 0.6182, 0.8372);
 
 /// Place an image of `image` pixels on a `surface`: the letterboxed rect
 /// the image fills and the hole's rect inside it.
@@ -467,8 +467,16 @@ pub(super) fn layout_for(surface: (u32, u32), meta: &SceneMeta) -> Option<SceneL
     };
     let scale = (bw / meta.w as f32).min(bh / meta.h as f32);
     let (fw, fh) = (meta.w as f32 * scale, meta.h as f32 * scale);
+    // A device stands on the very bottom of the window: its lowest opaque
+    // row, not the image's edge (which may carry empty margin), rests on
+    // the box's bottom edge.
+    let foot_margin = if meta.solid.3 == 0 {
+        0.0
+    } else {
+        meta.h.saturating_sub(meta.solid.1 + meta.solid.3) as f32 * scale
+    };
     let (fx, fy) = if meta.kind == SceneKind::Device {
-        (bx + (bw - fw) * 0.5, by + bh - fh)
+        (bx + (bw - fw) * 0.5, by + bh - fh + foot_margin)
     } else {
         ((sw - fw) * 0.5, (sh - fh) * 0.5)
     };

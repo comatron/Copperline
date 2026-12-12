@@ -5905,19 +5905,19 @@ fn stereo_separation_cycles_up_on_right_and_greys_out_in_mono() {
 #[test]
 fn display_start_toggles_round_trip_through_raw_config() {
     let mut s = MachineSetup::default();
-    // Defaults (windowed, status bar shown) emit nothing.
+    // Defaults (windowed, status bar hidden) emit nothing.
     let raw = s.to_raw();
     assert_eq!(raw.display.full_screen, None);
     assert_eq!(raw.display.status_bar, None);
     assert!(!s.toggle_value(LauncherField::StartFullscreen));
-    assert!(s.toggle_value(LauncherField::ShowStatusBar));
+    assert!(!s.toggle_value(LauncherField::ShowStatusBar));
 
     // Flip both; the non-default values now persist to [display].
     s.cycle(LauncherField::StartFullscreen, true);
     s.cycle(LauncherField::ShowStatusBar, true);
     let raw = s.to_raw();
     assert_eq!(raw.display.full_screen, Some(true));
-    assert_eq!(raw.display.status_bar, Some(false));
+    assert_eq!(raw.display.status_bar, Some(true));
 }
 
 #[test]
