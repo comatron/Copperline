@@ -31,6 +31,7 @@ default-run = "copperline"
 # below it and override `exclude`.
 [workspace]
 members = [
+    "crates/copperline-android",
     "crates/copperline-libretro",
     "crates/copperline-player",
     "crates/copperline-web",

@@ -10,10 +10,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core:
-    name: Core for arm64-v8a
+  apk:
+    name: APK (arm64-v8a)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      # Android 15+ devices page in 16 KiB units; link the library to match.
+      RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -25,10 +28,27 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
-      - name: Build the core (release)
-        # The runner image ships the NDK; cargo-ndk finds it through
-        # ANDROID_NDK_HOME. API level 26 is the floor (AAudio, Vulkan 1.1).
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+      - name: Build the native library
+        # The runner image ships the NDK (ANDROID_NDK_HOME). API level 26 is
+        # the floor (AAudio, Vulkan 1.1).
         run: >
           cargo ndk -t arm64-v8a --platform 26
-          build --release --lib --locked
-          --no-default-features --features android-core
+          -o android/app/src/main/jniLibs
+          build --release -p copperline-android --locked
+      - name: Build the APK
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+      - name: Keep only this build's APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: copperline-android
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 7
+          if-no-files-found: error

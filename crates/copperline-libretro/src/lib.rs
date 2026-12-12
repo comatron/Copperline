@@ -6,9 +6,9 @@
 //! cannot borrow a running machine and return an unavailable result.
 
 pub mod abi;
-mod core;
-mod input;
-mod media;
+pub mod core;
+pub mod input;
+pub mod media;
 mod memory;
 mod whdload;
 

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Android frontend: the JNI surface the Kotlin app talks to. The emulator
+//! runs on its own thread; the app hands it a `Surface`, the controller
+//! state and the paths of the ROM and disk, and gets video and sound out.
+//!
+//! The machine itself is the libretro core's `Core` (media loading, input
+//! latching, the renderer to a pixel buffer), so a game behaves here as it
+//! does in the libretro build.
+
+#![cfg(target_os = "android")]
+
+mod audio;
+mod runner;
+mod video;
+
+use jni::objects::{JClass, JObject, JString};
+use jni::sys::{jboolean, jint, jstring};
+use jni::JNIEnv;
+
+fn text(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    if s.as_raw().is_null() {
+        return None;
+    }
+    env.get_string(s).ok().map(Into::into)
+}
+
+fn reply(env: &mut JNIEnv, error: Option<String>) -> jstring {
+    match error {
+        Some(e) => env
+            .new_string(e)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// `Native.init(systemDir, saveDir)`: where Kickstart images live and where
+/// saves go. Called once before `start`.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_init(
+    mut env: JNIEnv,
+    _class: JClass,
+    system: JString,
+    save: JString,
+) {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("copperline"),
+    );
+    if let (Some(system), Some(save)) = (text(&mut env, &system), text(&mut env, &save)) {
+        runner::set_dirs(system.into(), save.into());
+    }
+}
+
+/// `Native.start(model, video, content)`: builds the machine and starts
+/// running it. `content` is the disk or CD image, or null for none. Returns
+/// null on success, else the error text.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_start(
+    mut env: JNIEnv,
+    _class: JClass,
+    model: JString,
+    video: JString,
+    content: JString,
+) -> jstring {
+    let model = text(&mut env, &model).unwrap_or_else(|| "A500".into());
+    let video = text(&mut env, &video).unwrap_or_else(|| "PAL".into());
+    let content = text(&mut env, &content);
+    let error = runner::start(&model, &video, content.as_deref().map(Into::into)).err();
+    reply(&mut env, error.map(|e| format!("{e:#}")))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_stop(_env: JNIEnv, _class: JClass) {
+    runner::stop();
+}
+
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_pause(
+    _env: JNIEnv,
+    _class: JClass,
+    paused: jboolean,
+) {
+    runner::pause(paused != 0);
+}
+
+/// `Native.setSurface(surface)`: the picture goes to this surface; null
+/// detaches it (the app went to the background).
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_setSurface(
+    env: JNIEnv,
+    _class: JClass,
+    surface: JObject,
+) {
+    video::set_surface(&env, &surface);
+}
+
+/// `Native.setButtons(mask)`: the joypad as libretro numbers it (bit 0 B,
+/// 1 Y, 2 select, 3 start, 4 up, 5 down, 6 left, 7 right, 8 A, 9 X, 10 L,
+/// 11 R).
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_setButtons(
+    _env: JNIEnv,
+    _class: JClass,
+    mask: jint,
+) {
+    runner::set_buttons(mask as u32);
+}
+
+/// `Native.setKey(code, down)`: a keyboard key by its libretro code.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_setKey(
+    _env: JNIEnv,
+    _class: JClass,
+    code: jint,
+    down: jboolean,
+) {
+    runner::set_key(code as u32, down != 0);
+}
