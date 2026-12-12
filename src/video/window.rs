@@ -3735,7 +3735,13 @@ impl App {
             auto_tune: None,
             tuned_lead_ms: None,
             ui_held: false,
-            race: beam_race::BeamRace::new(machine_config.display.beam_race.unwrap_or(true)),
+            race: beam_race::BeamRace::new(
+                machine_config.display.beam_race.unwrap_or(true)
+                    && !machine_config
+                        .display
+                        .black_frame_insertion
+                        .unwrap_or(false),
+            ),
             frame_lock: frame_lock::FrameLock::new(
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
@@ -7652,14 +7658,12 @@ impl ApplicationHandler for App {
             let (race_frames, _, race_budget) = self.burst_frames(false);
             self.race_armed(race_frames > 1 || race_budget.is_some());
             let plan = self.frame_lock.schedule.plan(now, timing, cadence);
-            self.black_frames.blacks = if self.black_frames.enabled
-                && cadence.refreshes >= 2
-                && !self.frame_lock.schedule.race_active()
-            {
-                cadence.refreshes - 1
-            } else {
-                0
-            };
+            self.black_frames.blacks =
+                if self.black_frames.enabled && cadence.refreshes >= 2 && !self.race.enabled {
+                    cadence.refreshes - 1
+                } else {
+                    0
+                };
             // Block for no longer than the last millisecond, so keys arriving
             // meanwhile are still delivered ahead of this frame.
             let wait = plan.start.saturating_duration_since(now);

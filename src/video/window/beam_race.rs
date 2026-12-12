@@ -342,6 +342,11 @@ impl App {
         let enabled = !self.race.enabled;
         self.race.enabled = enabled;
         self.machine_config.display.beam_race = Some(enabled);
+        if enabled && self.black_frames.enabled {
+            self.black_frames.enabled = false;
+            self.black_frames.blacks = 0;
+            self.machine_config.display.black_frame_insertion = Some(false);
+        }
         if enabled {
             self.race.dead = false;
             self.race.reason = None;

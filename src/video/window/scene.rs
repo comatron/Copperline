@@ -197,6 +197,9 @@ pub(super) struct SceneMeta {
     /// whatever is drawn behind it (a monitor's body, a little inside its
     /// outline), in image pixels. The backdrop skips it.
     pub(super) solid: (u32, u32, u32, u32),
+    /// One past the last image row that shows anything (alpha of half or
+    /// more): where a monitor's foot ends, below which the image is empty.
+    pub(super) foot: u32,
 }
 
 /// A decoded scene: its placement facts and the mip chain waiting for the
@@ -470,10 +473,10 @@ pub(super) fn layout_for(surface: (u32, u32), meta: &SceneMeta) -> Option<SceneL
     // A device stands on the very bottom of the window: its lowest opaque
     // row, not the image's edge (which may carry empty margin), rests on
     // the box's bottom edge.
-    let foot_margin = if meta.solid.3 == 0 {
+    let foot_margin = if meta.foot == 0 {
         0.0
     } else {
-        meta.h.saturating_sub(meta.solid.1 + meta.solid.3) as f32 * scale
+        meta.h.saturating_sub(meta.foot) as f32 * scale
     };
     let (fx, fy) = if meta.kind == SceneKind::Device {
         (bx + (bw - fw) * 0.5, by + bh - fh + foot_margin)
@@ -564,6 +567,10 @@ pub(super) fn load(path: &Path) -> Result<Scene, String> {
     } else {
         (0, 0, w, h)
     };
+    let foot = (0..h)
+        .rev()
+        .find(|&y| (0..w).any(|x| px[(y * w + x) as usize * 4 + 3] >= 128))
+        .map_or(h, |y| y + 1);
     let mut mips = vec![Mip { w, h, px }];
     while let Some(last) = mips.last() {
         if last.w == 1 && last.h == 1 {
@@ -579,6 +586,7 @@ pub(super) fn load(path: &Path) -> Result<Scene, String> {
             hole,
             kind,
             solid,
+            foot,
         },
         mips,
     })
@@ -1027,6 +1035,7 @@ mod tests {
             hole: (100, 50, 200, 100),
             kind: SceneKind::Theme,
             solid: (0, 0, 0, 0),
+            foot: 0,
         };
         // 1000x400 surface: scale 2, image 800x400, centred at x = 100.
         let l = layout_for((1000, 400), &meta).expect("layout");
@@ -1052,6 +1061,7 @@ mod tests {
             hole: (600, 300, 1800, 1350),
             kind: SceneKind::Device,
             solid: (0, 0, 3050, 2640),
+            foot: 0,
         };
         let l = layout_for((2559, 1438), &meta).expect("layout");
         let (bx, by, bw, bh) = (
@@ -1084,6 +1094,7 @@ mod tests {
             hole: (2, 2, 4, 4),
             kind: SceneKind::Theme,
             solid: (0, 0, 0, 0),
+            foot: 0,
         };
         assert_eq!(layout_for((0, 100), &meta), None);
     }
