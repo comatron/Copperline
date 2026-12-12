@@ -1450,6 +1450,10 @@ impl MachineSetup {
     pub fn row_hidden(&self, field: LauncherField) -> bool {
         use LauncherField as F;
         match field {
+            // The caches and the JIT only matter on the A1200's 68020 and up.
+            F::Icache | F::Dcache | F::Jit | F::JitSpeed => {
+                self.model != Some(MachineModel::A1200)
+            }
             F::Df0Image | F::Df0WriteProtect => self.floppy_drives < 1,
             F::Df1Image | F::Df1WriteProtect => self.floppy_drives < 2,
             F::Df2Image | F::Df2WriteProtect => self.floppy_drives < 3,

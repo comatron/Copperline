@@ -931,14 +931,11 @@ pub(super) const MEMORY_ROWS: [Row; 3] = [
 // ("Kickstart", "3.1", "40.68"), since a ROM file's name says only what
 // its dumper called it. The lines stand whether or not an image is
 // loaded; a blank value means an empty (or unrecognised) slot.
-pub(super) const ROM_ROWS: [Row; 6] = [
+pub(super) const ROM_ROWS: [Row; 3] = [
     row(F::Rom, "Kickstart ROM", PathRow),
     // Left empty: Browse and Clear sit on this line, under the name.
     row(F::Rom, "", RowKind::SectionHeader),
     // The label picks which fact the line carries.
-    row(F::Rom, "Name", RowKind::RomInfo),
-    row(F::Rom, "Version", RowKind::RomInfo),
-    row(F::Rom, "Revision", RowKind::RomInfo),
     row(F::CartridgeRom, "Action Replay ROM", PathRow),
 ];
 // Each drive is a greyed "DFn:" heading with its settings indented under it. The
@@ -1261,7 +1258,7 @@ pub(super) const EMULATION_ROWS: [Row; 0] = [];
 /// The Paths page. Every row is optional: cleared, it inherits, and the
 /// value shown is the directory that would be used. Nothing here describes
 /// the machine, so none of it round-trips through [`RawConfig`].
-pub(super) const PATHS_ROWS: [Row; 12] = [
+pub(super) const PATHS_ROWS: [Row; 8] = [
     row(F::PathsBase, "Base folder", PathRow),
     section_header("Custom directories:"),
     // Indented under the heading, the same as the sections on the I/O
@@ -1270,13 +1267,9 @@ pub(super) const PATHS_ROWS: [Row; 12] = [
     row(F::PathsStates, "  Save states", PathRow),
     row(F::PathsScreenshots, "  Screenshots", PathRow),
     row(F::PathsRecordings, "  Recordings", PathRow),
-    row(F::PathsNvram, "  NVRAM", PathRow),
-    row(F::PathsTraces, "  Traces", PathRow),
-    row(F::PathsConfigs, "  Config files", PathRow),
     row(F::PathsRoms, "  ROMs", PathRow),
     row(F::PathsFloppies, "  Floppies", PathRow),
     row(F::PathsHarddrives, "  Hard drives", PathRow),
-    row(F::PathsCds, "  CD images", PathRow),
 ];
 
 /// The Recording page: the `[recording]` section, under the names the

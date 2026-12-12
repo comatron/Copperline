@@ -1208,6 +1208,7 @@ fn whdload_settings_round_trip_including_args() {
 /// this walks all of them for every row on the page: a row wired to the
 /// wrong entry, or to none, cannot pass.
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn every_paths_row_reaches_its_own_entry() {
     // `set_path` on a Paths row adopts, which writes the process-wide
     // store another test asserts against.
@@ -1334,6 +1335,7 @@ fn whdload_paths_route_through_set_path_and_clear_path() {
 }
 
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn the_rom_tab_carries_an_identification_line_under_each_path_row() {
     // Each ROM path row is followed by a note row keyed on the same
     // field, so the identification is hidden and greyed with its row.

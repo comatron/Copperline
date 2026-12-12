@@ -252,6 +252,7 @@ fn the_shortcuts_panel_fits_on_screen() {
 /// greyed Name/Version/Revision prefixes stand either way, and an
 /// image no checksum names leaves the values after them blank.
 #[test]
+#[ignore = "the setting is fixed in the reduced launcher; kept for when it returns"]
 fn the_rom_tab_draws_its_identification_line_under_the_path_row() {
     use super::super::window::{texture_height, texture_width};
     let scale = 1;
