@@ -2053,4 +2053,5 @@ black_frame_insertion = true`) shows each emulated frame for one refresh and
 fills the remaining refreshes of its time with black, much as a CRT's phosphor
 fades between passes of the beam. Motion is sharper, as on a tube, and the
 picture is dimmer (half as bright at 2x, a quarter at 4x). It is off by
-default and stands by while beam racing is drawing a frame in strips.
+default. Together with beam racing, the black refresh follows the picture as
+soon as the scan has finished it, so the lowest input latency is kept.

@@ -114,6 +114,12 @@ pub(super) struct BeamRace {
 }
 
 impl BeamRace {
+    /// Whether frames go out through the race's own present mode right now,
+    /// not the ordinary vsynced one.
+    pub(super) fn in_race_mode(&self) -> bool {
+        self.enabled && self.mode_switched
+    }
+
     pub(super) fn new(configured: bool) -> Self {
         // `[display] beam_race` (default true); `COPPERLINE_BEAM_RACE=1`
         // forces it on, `COPPERLINE_BEAM_RACE_OFF=1` forces it off.
@@ -342,11 +348,6 @@ impl App {
         let enabled = !self.race.enabled;
         self.race.enabled = enabled;
         self.machine_config.display.beam_race = Some(enabled);
-        if enabled && self.black_frames.enabled {
-            self.black_frames.enabled = false;
-            self.black_frames.blacks = 0;
-            self.machine_config.display.black_frame_insertion = Some(false);
-        }
         if enabled {
             self.race.dead = false;
             self.race.reason = None;
@@ -604,6 +605,9 @@ impl App {
                 }
             }
         }
+        if caught_up && presented_any && self.black_frames.blacks > 0 {
+            self.race_black_frame(aim, period);
+        }
         if caught_up && presented_any {
             // The texture already holds the finished picture; the ordinary
             // redraw of it would only repeat the upload and the passes.
@@ -788,6 +792,29 @@ impl App {
             self.race.blocking_strips = 0;
         }
         false
+    }
+
+    /// Black frame insertion on a raced frame: the picture is on the glass
+    /// from the strips and the finished frame; when the scan has reached the
+    /// foot of it, flip to black so the next refresh is dark. The black goes
+    /// out as the vertical blank begins, as the strips do, so it does not
+    /// tear into the picture's last rows. The window texture is untouched:
+    /// the next frame's strips build on it as before.
+    fn race_black_frame(&mut self, aim: TInstant, period: TDuration) {
+        let blank = period.mul_f64(BLANK_SHARE);
+        let flip = aim + period - blank / 2;
+        let target = flip
+            .checked_sub(self.race.margin + self.race.present_ema)
+            .unwrap_or(flip);
+        frame_lock::wait_until(target);
+        let Some(render) = self.render.as_mut() else {
+            return;
+        };
+        let window = render.window.clone();
+        let Some(gpu) = render.gpu.as_deref_mut() else {
+            return;
+        };
+        let _ = present_black(gpu, Some(&window));
     }
 
     fn finish_race_frame(&mut self, any: bool) {

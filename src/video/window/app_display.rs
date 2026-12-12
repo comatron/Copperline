@@ -829,13 +829,8 @@ impl App {
         let enabled = !self.black_frames.enabled;
         self.black_frames.enabled = enabled;
         self.machine_config.display.black_frame_insertion = Some(enabled);
-        // Beam racing draws a frame in strips over the one before it; black
-        // frames in between would wipe what it builds on. One or the other.
-        if enabled && self.race.enabled {
-            self.toggle_beam_race();
-        }
         self.show_osd(if enabled {
-            "Black frames: on, beam racing off (needs 100 Hz PAL or 120/240 Hz NTSC)"
+            "Black frames: on (needs 100 Hz PAL or 120/240 Hz NTSC and the frame lock)"
         } else {
             "Black frames: off"
         });
