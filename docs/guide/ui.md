@@ -81,6 +81,7 @@ The app shortcut modifier is `Cmd` on macOS and `Alt` on Linux/Windows.
 | `Cmd+F` | `Alt+F` | Toggle fullscreen on / off |
 | `Cmd+Shift+F` | `Alt+Shift+F` | Show / hide the status bar |
 | (none) | `Alt+H` | Switch the display to the refresh rate the start-up hint suggested (Windows; see [Display refresh hint](#display-refresh-hint)) |
+| `Cmd+N` | `Alt+N` | Toggle [black frame insertion](#black-frame-insertion) |
 | `Cmd+P` | `Alt+P` | Toggle the [performance overlay](#performance-overlay) (`[display] perf_overlay` sets the start-up value) |
 | `Cmd+W` | `Alt+W` | Toggle Warp Speed (turbo) on / off; one press also ends every warp a control client, a GDB client, the guest, or a boot phase engaged |
 | `Cmd+Shift+W` | `Alt+Shift+W` | Cycle the Warp Speed limit: 2x, 4x, 8x, 16x, Max |
@@ -2041,3 +2042,15 @@ fits neither (PAL on 60 or 120 Hz) shows uneven motion. The message is
 amber unless the rate is right. On Windows, when the display offers a better
 rate at its current resolution, `Alt+H` switches to it until Copperline
 exits; elsewhere the message points to the system's display settings.
+
+(black-frame-insertion)=
+## Black frame insertion
+
+On a display that runs the machine's frame rate two or more times over
+(PAL at 100 Hz, NTSC at 120 or 240 Hz) with the frame lock engaged, *Video ->
+Low Latency -> Black Frames* (`Cmd+N` / `Alt+N`, or `[display]
+black_frame_insertion = true`) shows each emulated frame for one refresh and
+fills the remaining refreshes of its time with black, much as a CRT's phosphor
+fades between passes of the beam. Motion is sharper, as on a tube, and the
+picture is dimmer (half as bright at 2x, a quarter at 4x). It is off by
+default and stands by while beam racing is drawing a frame in strips.

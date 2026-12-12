@@ -77,6 +77,7 @@ pub enum MenuAction {
     ToggleVsync,
     ToggleFrameLock,
     ToggleBeamRace,
+    ToggleBlackFrames,
     ToggleAutoTune,
 
     // Media.
@@ -529,6 +530,7 @@ pub struct MenuState<'a> {
     pub vsync: bool,
     pub frame_lock: bool,
     pub beam_race: bool,
+    pub black_frames: bool,
     /// The ASIO buffer (frames) and sample rate (Hz) in force; 0 = driver.
     pub asio_buffer: u32,
     pub asio_rate: u32,
@@ -1098,6 +1100,12 @@ fn video_rows(s: &MenuState) -> Vec<MenuRow> {
                 MenuRow::toggle("Frame Lock", MenuAction::ToggleFrameLock, s.frame_lock),
                 // Beam racing needs the frame lock (it stands by without).
                 MenuRow::toggle("Beam Racing", MenuAction::ToggleBeamRace, s.beam_race),
+                // Needs a display at two or more times the frame rate.
+                MenuRow::toggle(
+                    "Black Frames",
+                    MenuAction::ToggleBlackFrames,
+                    s.black_frames,
+                ),
             ],
         ));
     }
@@ -1761,6 +1769,7 @@ mod tests {
             vsync: true,
             frame_lock: false,
             beam_race: false,
+            black_frames: false,
             asio_buffer: 0,
             asio_rate: 0,
             auto_tune: false,

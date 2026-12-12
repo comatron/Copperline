@@ -824,6 +824,19 @@ impl App {
         refresh_hint::host::display_of(id)
     }
 
+    /// Black frame insertion on or off (Cmd/Alt+N, Low Latency menu).
+    pub(super) fn toggle_black_frames(&mut self) {
+        let enabled = !self.black_frames.enabled;
+        self.black_frames.enabled = enabled;
+        self.machine_config.display.black_frame_insertion = Some(enabled);
+        self.show_osd(if enabled {
+            "Black frames: on (needs 100 Hz PAL or 120/240 Hz NTSC and the frame lock)"
+        } else {
+            "Black frames: off"
+        });
+        self.request_redraw();
+    }
+
     /// Alt+H: switch the display to the refresh the hint offered.
     pub(super) fn switch_display_refresh(&mut self) {
         let Some(hz) = self.refresh_hint.offer else {

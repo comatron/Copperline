@@ -749,6 +749,16 @@ fn mouse_sensitivity_factor(sensitivity: u8) -> f64 {
 }
 /// How long a transient on-screen overlay message (screenshot saved,
 /// disk swapped) stays visible.
+/// Black frame insertion: after each emulated frame is shown, the refreshes
+/// that remain of its time go black, as a CRT's phosphor fades between
+/// passes of the beam.
+struct BlackFrames {
+    enabled: bool,
+    /// Black refreshes to follow the picture just presented: the cadence's
+    /// refreshes less the one that shows it (0 when not applicable).
+    blacks: u32,
+}
+
 /// Where the refresh-rate advice stands: given once per run.
 #[derive(Default)]
 struct RefreshHintState {
@@ -1846,6 +1856,8 @@ pub struct App {
     frame_lock: frame_lock::FrameLock,
     /// The one-time advice on the display's refresh (see `refresh_hint`).
     refresh_hint: RefreshHintState,
+    /// Black frame insertion (`[display] black_frame_insertion`).
+    black_frames: BlackFrames,
     /// Beam racing on the shader/bezel path (`COPPERLINE_BEAM_RACE`).
     race: beam_race::BeamRace,
     /// A latency auto-tune in progress.
@@ -2531,6 +2543,34 @@ struct CrtPresent {
 fn beam_probe() -> bool {
     static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PROBE.get_or_init(|| crate::envcfg::flag("COPPERLINE_BEAM_RACE_PROBE"))
+}
+
+/// Present one all-black refresh (black frame insertion).
+fn present_black(gpu: &mut Gpu, notify: Option<&Window>) -> Result<(), pixels::Error> {
+    let Gpu {
+        pixels, presenter, ..
+    } = gpu;
+    presenter.render(pixels, notify, None, |encoder, target, _| {
+        drop(
+            encoder.begin_render_pass(&pixels::wgpu::RenderPassDescriptor {
+                label: Some("black frame"),
+                color_attachments: &[Some(pixels::wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: pixels::wgpu::Operations {
+                        load: pixels::wgpu::LoadOp::Clear(pixels::wgpu::Color::BLACK),
+                        store: pixels::wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            }),
+        );
+        Ok(())
+    })
 }
 
 fn present_job(
@@ -3700,6 +3740,13 @@ impl App {
                 machine_config.display.frame_lock.unwrap_or(true),
             ),
             refresh_hint: RefreshHintState::default(),
+            black_frames: BlackFrames {
+                enabled: machine_config
+                    .display
+                    .black_frame_insertion
+                    .unwrap_or(false),
+                blacks: 0,
+            },
             perf: PerfOverlay::default(),
             tint,
             tint_lut: tint_lut(tint),
@@ -5885,6 +5932,11 @@ impl ApplicationHandler for App {
                         self.toggle_bezel();
                         self.persist_settings();
                     }
+                    (KeyCode::KeyN, ElementState::Pressed)
+                        if host_shortcut_modifier_pressed(self.modifiers) =>
+                    {
+                        self.toggle_black_frames();
+                    }
                     (KeyCode::KeyH, ElementState::Pressed)
                         if host_shortcut_modifier_pressed(self.modifiers) =>
                     {
@@ -7212,6 +7264,13 @@ impl ApplicationHandler for App {
                                 self.frame_lock
                                     .schedule
                                     .presented(crate::timebase::Instant::now());
+                                if result.is_ok() {
+                                    for _ in 0..self.black_frames.blacks.min(3) {
+                                        if present_black(gpu, Some(&window)).is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
                                 if let Err(e) = &result {
                                     log_present_error(e);
                                 }
@@ -7593,6 +7652,14 @@ impl ApplicationHandler for App {
             let (race_frames, _, race_budget) = self.burst_frames(false);
             self.race_armed(race_frames > 1 || race_budget.is_some());
             let plan = self.frame_lock.schedule.plan(now, timing, cadence);
+            self.black_frames.blacks = if self.black_frames.enabled
+                && cadence.refreshes >= 2
+                && !self.frame_lock.schedule.race_active()
+            {
+                cadence.refreshes - 1
+            } else {
+                0
+            };
             // Block for no longer than the last millisecond, so keys arriving
             // meanwhile are still delivered ahead of this frame.
             let wait = plan.start.saturating_duration_since(now);
@@ -7617,8 +7684,11 @@ impl ApplicationHandler for App {
                     info!("{line}");
                 }
             }
-        } else if self.frame_lock.engaged {
-            self.frame_lock.disengage();
+        } else {
+            self.black_frames.blacks = 0;
+            if self.frame_lock.engaged {
+                self.frame_lock.disengage();
+            }
         }
         if running && self.netplay.is_none() && !calibrating {
             if let Some(wait) = self.emu.pacing_wait() {

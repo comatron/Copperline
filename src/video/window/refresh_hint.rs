@@ -82,7 +82,7 @@ impl Advice {
         let hz = self.display_hz;
         match self.verdict {
             Verdict::Optimal => (
-                format!("Display at {hz} Hz: right for {standard}, full low-latency timing"),
+                format!("Display at {hz} Hz: right for {standard}, full low-latency timing. Alt+N: black frames"),
                 format!("{hz} Hz: ideal for {standard}"),
             ),
             verdict => {

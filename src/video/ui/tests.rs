@@ -3967,6 +3967,7 @@ fn panels_render_into_their_rects() {
         vsync: true,
         frame_lock: false,
         beam_race: false,
+        black_frames: false,
         asio_buffer: 0,
         asio_rate: 0,
         auto_tune: false,
