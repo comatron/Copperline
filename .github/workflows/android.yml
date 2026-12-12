@@ -1,0 +1,34 @@
+name: Android
+
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core for arm64-v8a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/android' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Build the core (release)
+        # The runner image ships the NDK; cargo-ndk finds it through
+        # ANDROID_NDK_HOME. API level 26 is the floor (AAudio, Vulkan 1.1).
+        run: >
+          cargo ndk -t arm64-v8a --platform 26
+          build --release --lib --locked
+          --no-default-features --features android-core

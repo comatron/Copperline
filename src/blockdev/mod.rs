@@ -53,7 +53,7 @@
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod platform;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[path = "linux.rs"]
 mod platform;
 #[cfg(target_os = "windows")]
@@ -68,9 +68,9 @@ use std::path::PathBuf;
 /// What is behind the flag differs by host and is private to the two halves
 /// that speak it; see the [`platform`] module docs for why it is a separate
 /// process and what it will refuse.
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "android"))]
 pub use broker_protocol::BROKER_FLAG;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "android"))]
 pub use platform::serve_broker_request;
 /// The IOKit and `authopen` plumbing the host CD backend shares on macOS.
 #[cfg(target_os = "macos")]

@@ -77,6 +77,11 @@ default = [
     "netplay-internet",
     "host-serial",
 ]
+# The Android build (branch `android`): the headless core with the machine
+# features a phone needs and none of the desktop frontend, ASIO, ZORRO WASM
+# boards, networking or serial hardware. The Android app is a separate
+# frontend crate on top of this.
+android-core = ["midi", "cpu-jit", "mhi", "cd-mp3", "coppersynth", "mt32"]
 # Native NAT traversal and encrypted relay fallback. The portable/WASM core
 # keeps using its frontend-provided transport.
 netplay-internet = ["dep:iroh", "dep:tokio", "dep:base64"]
