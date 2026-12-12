@@ -114,12 +114,6 @@ pub(super) struct BeamRace {
 }
 
 impl BeamRace {
-    /// Whether frames go out through the race's own present mode right now,
-    /// not the ordinary vsynced one.
-    pub(super) fn in_race_mode(&self) -> bool {
-        self.enabled && self.mode_switched
-    }
-
     pub(super) fn new(configured: bool) -> Self {
         // `[display] beam_race` (default true); `COPPERLINE_BEAM_RACE=1`
         // forces it on, `COPPERLINE_BEAM_RACE_OFF=1` forces it off.
@@ -814,6 +808,15 @@ impl App {
         let Some(gpu) = render.gpu.as_deref_mut() else {
             return;
         };
+        // Only in the race's own mode, where a present flips at once.
+        if matches!(
+            gpu.pixels.present_mode(),
+            pixels::wgpu::PresentMode::Fifo
+                | pixels::wgpu::PresentMode::FifoRelaxed
+                | pixels::wgpu::PresentMode::AutoVsync
+        ) {
+            return;
+        }
         let _ = present_black(gpu, Some(&window));
     }
 

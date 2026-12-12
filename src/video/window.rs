@@ -7264,11 +7264,19 @@ impl ApplicationHandler for App {
                                 self.frame_lock
                                     .schedule
                                     .presented(crate::timebase::Instant::now());
-                                if result.is_ok() {
+                                // Black refreshes only where each present waits
+                                // for its own vblank (the surface's mode says
+                                // so, not the race's bookkeeping, which lags
+                                // a mode switch), and not under a menu, which
+                                // would flicker at half brightness.
+                                let vsynced = matches!(
+                                    gpu.pixels.present_mode(),
+                                    pixels::wgpu::PresentMode::Fifo
+                                        | pixels::wgpu::PresentMode::FifoRelaxed
+                                        | pixels::wgpu::PresentMode::AutoVsync
+                                );
+                                if result.is_ok() && vsynced && !self.ui.active() {
                                     for _ in 0..self.black_frames.blacks.min(3) {
-                                        if self.race.in_race_mode() {
-                                            break;
-                                        }
                                         if present_black(gpu, Some(&window)).is_err() {
                                             break;
                                         }
