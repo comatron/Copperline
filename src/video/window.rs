@@ -7275,7 +7275,7 @@ impl ApplicationHandler for App {
                                         | pixels::wgpu::PresentMode::FifoRelaxed
                                         | pixels::wgpu::PresentMode::AutoVsync
                                 );
-                                if result.is_ok() && vsynced && !self.ui.active() {
+                                if result.is_ok() && vsynced && !self.ui.active() && osd.is_none() {
                                     for _ in 0..self.black_frames.blacks.min(3) {
                                         if present_black(gpu, Some(&window)).is_err() {
                                             break;
