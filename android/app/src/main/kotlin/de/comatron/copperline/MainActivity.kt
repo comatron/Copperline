@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
     private var portrait = false
     private var padMask = 0
     private var fireMask = 0
+    /** No Kickstart ROM yet: the monitor shows the "insert Kickstart" screen. */
+    private var waitingKick = false
     private var lastW = 0
     private var lastH = 0
 
@@ -70,18 +72,28 @@ class MainActivity : ComponentActivity() {
     private val systemDir get() = File(filesDir, "system").apply { mkdirs() }
     private val disksDir get() = File(filesDir, "disks").apply { mkdirs() }
     /** The core's options; adds the bundled A500 floppy sounds when switched on (A500 only). */
+    /** The bundled artwork, unpacked once. */
+    private fun scenesDir(): File {
+        val dir = File(filesDir, "scenes").apply { mkdirs() }
+        for (name in assets.list("scenes").orEmpty()) {
+            val f = File(dir, name)
+            if (!f.isFile) assets.open("scenes/$name").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+        }
+        return dir
+    }
+
+    private fun hasKickstart(): Boolean {
+        val model = setting("model").lowercase()
+        return File(systemDir, "kickstart-$model.rom").isFile || File(systemDir, "kickstart.rom").isFile
+    }
+
     private fun machineOptions(): String {
         val out = ArrayList<String>()
         Settings.options(prefs).takeIf { it.isNotEmpty() }?.let { out.add(it) }
         val scene = setting("scene")
         if (scene != "none") {
-            val dir = File(filesDir, "scenes").apply { mkdirs() }
-            for (name in assets.list("scenes").orEmpty()) {
-                val f = File(dir, name)
-                if (!f.isFile) assets.open("scenes/$name").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-            }
-            out.add("scene=${File(dir, "$scene.png").absolutePath}")
-            if (scene == "c1084") out.add("bd=${File(dir, "backdrop-cabin-bright.wgsl").absolutePath}")
+            out.add("scene=${File(scenesDir(), "$scene.png").absolutePath}")
+            if (scene == "c1084") out.add("bd=${File(scenesDir(), "backdrop-cabin-bright.wgsl").absolutePath}")
         }
         if (setting("model") == "A500" && setting("fs") == "1") {
             val dir = File(filesDir, "floppy").apply { mkdirs() }
@@ -99,7 +111,11 @@ class MainActivity : ComponentActivity() {
         uri?.let {
             val name = if (setting("model") == "A1200") "kickstart-a1200.rom" else "kickstart.rom"
             copyTo(it, File(systemDir, name))
-            toast("Kickstart gespeichert ($name). Gilt beim nächsten Start der Maschine.")
+            if (waitingKick) {
+                start()
+            } else {
+                toast("Kickstart gespeichert ($name). Gilt beim nächsten Start der Maschine.")
+            }
         }
     }
     private val pickDisk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -138,7 +154,14 @@ class MainActivity : ComponentActivity() {
         touchLayer = View(this).apply {
             isFocusable = true
             isFocusableInTouchMode = true
-            setOnTouchListener { _, e -> gameActive() && pointer.touch(e) }
+            setOnTouchListener { _, e ->
+                if (waitingKick && settingsView.visibility != View.VISIBLE) {
+                    if (e.actionMasked == MotionEvent.ACTION_UP) pickRom.launch(arrayOf("*/*"))
+                    true
+                } else {
+                    gameActive() && pointer.touch(e)
+                }
+            }
             setOnCapturedPointerListener { _, e -> pointer.captured(e) }
         }
         keyLeft = KeyboardView(this, KeyLayout.left)
@@ -171,7 +194,7 @@ class MainActivity : ComponentActivity() {
         // The machine starts at once, with the last disk; the settings are
         // there for everything else.
         start()
-        if (!running) openSettings()
+        if (!running && !waitingKick) openSettings()
         applyVisibility()
     }
 
@@ -242,7 +265,7 @@ class MainActivity : ComponentActivity() {
         val pads = touchOn && !keyboardOn && gameActive()
         dpad.visibility = if (pads) View.VISIBLE else View.GONE
         fire.visibility = if (pads) View.VISIBLE else View.GONE
-        overflow.visibility = if (gameActive()) View.VISIBLE else View.GONE
+        overflow.visibility = if (gameActive() || (waitingKick && settingsView.visibility != View.VISIBLE)) View.VISIBLE else View.GONE
         if (!keyboardOn) {
             keyLeft.releaseAll(); keyRight.releaseAll(); keyFull.releaseAll()
         }
@@ -320,6 +343,19 @@ class MainActivity : ComponentActivity() {
     private fun start() {
         pointer.gain = setting("speed").toFloat()
         Native.stop()
+        if (!hasKickstart()) {
+            // No ROM: nothing to emulate. The monitor asks for the Kickstart disk.
+            waitingKick = true
+            running = false
+            val shown = machineOptions().split(";").filter { it.startsWith("scene=") || it.startsWith("bd=") || it.startsWith("crt=") }
+            Native.idle(File(scenesDir(), "insertkick.png").absolutePath, shown.joinToString(";"))
+            settingsView.visibility = View.GONE
+            if (lastW > 0) relayout(lastW, lastH)
+            hideBars()
+            applyVisibility()
+            return
+        }
+        waitingKick = false
         val error = Native.start(setting("model"), setting("video"), disk, machineOptions())
         if (error != null) {
             running = false

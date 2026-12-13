@@ -91,7 +91,7 @@ pub fn insert(path: PathBuf) -> Result<()> {
 /// protected.
 fn apply_options(config: &mut copperline::config::Config, options: &str) -> Result<bool> {
     let mut protected = false;
-    let (mut scene, mut backdrop) = (None, None);
+    video_options(options);
     for pair in options.split(';').filter(|p| !p.is_empty()) {
         let (key, value) = pair
             .split_once('=')
@@ -102,9 +102,6 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             "slow" => config.slow_ram_bytes = kb()?,
             "fast" => config.fast_ram_bytes = kb()?,
             "wp" => protected = value == "1",
-            "scene" if !value.is_empty() => scene = Some(PathBuf::from(value)),
-            "bd" if !value.is_empty() => backdrop = Some(PathBuf::from(value)),
-            "crt" => crate::video::set_crt(value == "1"),
             "fs" if !value.is_empty() => {
                 config.audio.floppy_sounds = true;
                 config.audio.floppy_sounds_set = Some(value.to_string());
@@ -112,8 +109,49 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             _ => {}
         }
     }
-    crate::video::set_scene(scene.map(|image| crate::render::SceneSpec { image, backdrop }));
     Ok(protected)
+}
+
+/// The options that only concern the picture: the artwork and the CRT shader.
+fn video_options(options: &str) {
+    let (mut scene, mut backdrop) = (None, None);
+    crate::video::set_crt(true);
+    for pair in options.split(';').filter(|p| !p.is_empty()) {
+        match pair.split_once('=') {
+            Some(("scene", v)) if !v.is_empty() => scene = Some(PathBuf::from(v)),
+            Some(("bd", v)) if !v.is_empty() => backdrop = Some(PathBuf::from(v)),
+            Some(("crt", v)) => crate::video::set_crt(v == "1"),
+            _ => {}
+        }
+    }
+    crate::video::set_scene(scene.map(|image| crate::render::SceneSpec { image, backdrop }));
+}
+
+/// No machine: show a picture (the "insert Kickstart" screen) in the
+/// monitor until something else is started.
+pub fn idle(image: PathBuf, options: &str) -> Result<()> {
+    stop();
+    video_options(options);
+    let img = image::open(&image)
+        .map_err(|e| anyhow!("{}: {e}", image.display()))?
+        .to_rgba8();
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let pixels: Vec<u32> = img
+        .pixels()
+        .map(|p| u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+        .collect();
+    let (tx, rx) = mpsc::channel::<Command>();
+    let join = std::thread::Builder::new()
+        .name("copperline-idle".into())
+        .spawn(move || loop {
+            match rx.recv_timeout(Duration::from_millis(33)) {
+                Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                _ => {}
+            }
+            crate::video::present(&pixels, w, h);
+        })?;
+    *RUNNING.lock().unwrap() = Some((tx, join));
+    Ok(())
 }
 
 pub fn start(model: &str, video: &str, content: Option<PathBuf>, options: &str) -> Result<()> {

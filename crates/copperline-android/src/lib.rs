@@ -185,3 +185,18 @@ pub extern "system" fn Java_de_comatron_copperline_Native_setPicture(
 ) {
     video::set_picture(x, y, w, h);
 }
+
+/// `Native.idle(image, options)`: no machine, just this picture in the
+/// monitor. Returns null on success, else the error text.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_idle(
+    mut env: JNIEnv,
+    _class: JClass,
+    image: JString,
+    options: JString,
+) -> jstring {
+    let image = text(&mut env, &image).unwrap_or_default();
+    let options = text(&mut env, &options).unwrap_or_default();
+    let error = runner::idle(image.into(), &options).err();
+    reply(&mut env, error.map(|e| format!("{e:#}")))
+}

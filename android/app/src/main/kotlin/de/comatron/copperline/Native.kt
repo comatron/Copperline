@@ -13,6 +13,7 @@ object Native {
 
     /** Change the disk in DF0 while running. Null on success. */
     external fun setPicture(x: Float, y: Float, w: Float, h: Float)
+    external fun idle(image: String, options: String): String?
     external fun insertDisk(path: String): String?
     external fun stop()
     external fun pause(paused: Boolean)
