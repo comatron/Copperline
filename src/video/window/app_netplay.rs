@@ -90,6 +90,21 @@ impl App {
                     self.set_launcher_status(StatusMessage::err(format!("Clipboard: {error}")))
                 }
             }
+        } else if field == LauncherField::NetplayPasteCode {
+            // A code from the clipboard, for machines where typing Ctrl+V into the
+            // box does not reach the field.
+            let text = arboard::Clipboard::new().and_then(|mut clip| clip.get_text());
+            match text {
+                Ok(text) if !text.trim().is_empty() => {
+                    state.netplay.code = text.trim().to_string();
+                    state.netplay.adopt_invitation();
+                    self.set_launcher_status(StatusMessage::ok("Code pasted; press Run"));
+                }
+                Ok(_) => self.set_launcher_status(StatusMessage::err("The clipboard is empty")),
+                Err(error) => {
+                    self.set_launcher_status(StatusMessage::err(format!("Clipboard: {error}")))
+                }
+            }
         } else if field == LauncherField::NetplayCopySpectatorCode {
             if state.netplay.spectator_code.is_empty()
                 || state.netplay.connection_options().is_err()
@@ -132,6 +147,7 @@ impl App {
     }
 
     pub(super) fn leave_netplay(&mut self, error: Option<String>) {
+        self.netplay_route_shown = "";
         self.netplay_disk_picker = None;
         self.set_mouse_captured(false);
         // A spectator interrupted mid catch-up leaves the machine paced for
@@ -238,6 +254,12 @@ impl App {
                 self.disk_playlist_index = [0; 4];
             }
             self.reset_render_pipeline();
+        }
+        if matches!(route, "direct" | "relay") && route != self.netplay_route_shown {
+            // Say how the connection runs, so a test shows at once whether it is direct.
+            self.netplay_route_shown = route;
+            log::info!("netplay: connection is {route}");
+            self.show_osd(format!("Netplay connection: {route}"));
         }
         if let Some(progress) = progress {
             log::debug!(target: "copperline::netplay", "netplay: {progress}");

@@ -1355,6 +1355,8 @@ pub struct App {
     /// has none -- so the 300 ms poll must not keep reopening it: every
     /// attempt walks the protocols again and logs from inside `arboard`.
     host_clipboard_unavailable: bool,
+    /// The netplay route last shown on screen ("direct" or "relay").
+    netplay_route_shown: &'static str,
     /// When the host clipboard is next polled for the guest
     /// (`service_clipboard`).
     clipboard_next_poll: Option<Instant>,
@@ -3804,6 +3806,7 @@ impl App {
             netplay_catchup_notice: None,
             host_clipboard: None,
             host_clipboard_unavailable: false,
+            netplay_route_shown: "",
             run_ahead_frames,
             runahead_machine_block,
             ui: UiState::default(),

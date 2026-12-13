@@ -254,10 +254,12 @@ impl NetplaySetup {
             }
             F::NetplaySpectators => host,
             F::NetplayCopySpectatorCode => self.internet && host && self.spectators > 0,
+            // Only a guest or spectator takes a code; the host makes its own.
+            F::NetplayPasteCode => !host,
             _ => true,
         }
     }
-    fn adopt_invitation(&mut self) {
+    pub fn adopt_invitation(&mut self) {
         #[cfg(feature = "netplay-internet")]
         if self.internet && self.role() == Role::Guest {
             if let Ok(invitation) = crate::netplay::internet::Invitation::decode(&self.code) {
@@ -384,6 +386,7 @@ impl NetplaySetup {
             }
             .into(),
             F::NetplayCopyCode => "Copy code".into(),
+            F::NetplayPasteCode => "Paste code".into(),
             F::NetplayCopySpectatorCode => "Copy spectator code".into(),
             _ => String::new(),
         }
@@ -465,6 +468,7 @@ impl LauncherField {
                 | F::NetplayRollback
                 | F::NetplayNewCode
                 | F::NetplayCopyCode
+                | F::NetplayPasteCode
                 | F::NetplayCopySpectatorCode
         )
     }

@@ -393,6 +393,7 @@ pub enum LauncherField {
     NetplayRollback,
     NetplayNewCode,
     NetplayCopyCode,
+    NetplayPasteCode,
     NetplaySpectators,
     NetplayCopySpectatorCode,
     // System
@@ -1332,7 +1333,7 @@ pub(super) const NEW_GEOMETRY_ROWS: [Row; 10] = [
     row(F::NewGeomSave, "", RowKind::Action),
 ];
 
-pub(super) const NETPLAY_ROWS: [Row; 11] = [
+pub(super) const NETPLAY_ROWS: [Row; 12] = [
     row(F::NetplayEnabled, "Netplay", Cycle),
     row(F::NetplayMode, "Connection", Cycle),
     row(F::NetplayPlayers, "Players", Cycle),
@@ -1344,9 +1345,10 @@ pub(super) const NETPLAY_ROWS: [Row; 11] = [
     row(F::NetplayRollback, "Rollback limit", Cycle),
     row(F::NetplaySpectators, "Spectators", Cycle),
     row(F::NetplayNewCode, "", RowKind::Action),
+    row(F::NetplayPasteCode, "", RowKind::Action),
 ];
 
-pub(super) const INTERNET_NETPLAY_ROWS: [Row; 12] = [
+pub(super) const INTERNET_NETPLAY_ROWS: [Row; 13] = [
     row(F::NetplayEnabled, "Netplay", Cycle),
     row(F::NetplayMode, "Connection", Cycle),
     row(F::NetplayPlayers, "Players", Cycle),
@@ -1358,6 +1360,7 @@ pub(super) const INTERNET_NETPLAY_ROWS: [Row; 12] = [
     row(F::NetplayRollback, "Rollback limit", Cycle),
     row(F::NetplaySpectators, "Spectators", Cycle),
     row(F::NetplayNewCode, "", RowKind::Action),
+    row(F::NetplayPasteCode, "", RowKind::Action),
     row(F::NetplayCopySpectatorCode, "", RowKind::Action),
 ];
 
