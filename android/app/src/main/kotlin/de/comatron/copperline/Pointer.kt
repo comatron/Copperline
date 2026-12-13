@@ -13,6 +13,9 @@ import kotlin.math.abs
  * the right stick of a controller with the shoulder triggers as buttons.
  */
 class Pointer {
+    /** Mouse units per pixel of finger or mouse travel. */
+    var gain = 0.7f
+
     private val handler = Handler(Looper.getMainLooper())
     private var lastX = 0f
     private var lastY = 0f
@@ -51,7 +54,7 @@ class Pointer {
             MotionEvent.ACTION_MOVE -> {
                 if (abs(e.x - startX) + abs(e.y - startY) > 14f) moved = true
                 if (moved && !holding) handler.removeCallbacks(holdLeft)
-                move(e.x - lastX, e.y - lastY, TOUCH_GAIN)
+                move(e.x - lastX, e.y - lastY, gain)
                 lastX = e.x; lastY = e.y
             }
             MotionEvent.ACTION_UP -> {
@@ -78,7 +81,7 @@ class Pointer {
             e.source and InputDevice.SOURCE_MOUSE == 0
         ) return false
         if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
-            move(e.x, e.y, MOUSE_GAIN)
+            move(e.x, e.y, gain * 1.1f)
         }
         val now = e.buttonState
         for ((bit, button) in listOf(
@@ -119,10 +122,5 @@ class Pointer {
         for (b in 0..2) Native.mouseButton(b, false)
         Native.mouseStick(0, 0)
         buttons = 0
-    }
-
-    private companion object {
-        const val TOUCH_GAIN = 0.7f
-        const val MOUSE_GAIN = 0.8f
     }
 }

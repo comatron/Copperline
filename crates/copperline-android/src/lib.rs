@@ -64,11 +64,13 @@ pub extern "system" fn Java_de_comatron_copperline_Native_start(
     model: JString,
     video: JString,
     content: JString,
+    options: JString,
 ) -> jstring {
     let model = text(&mut env, &model).unwrap_or_else(|| "A500".into());
     let video = text(&mut env, &video).unwrap_or_else(|| "PAL".into());
     let content = text(&mut env, &content);
-    let error = runner::start(&model, &video, content.as_deref().map(Into::into)).err();
+    let options = text(&mut env, &options).unwrap_or_default();
+    let error = runner::start(&model, &video, content.as_deref().map(Into::into), &options).err();
     reply(&mut env, error.map(|e| format!("{e:#}")))
 }
 
@@ -151,4 +153,19 @@ pub extern "system" fn Java_de_comatron_copperline_Native_mouseButton(
     down: jboolean,
 ) {
     runner::mouse_button(button as u32, down != 0);
+}
+
+/// `Native.insertDisk(path)`: change the disk in DF0 while running. Returns
+/// null on success, else the error text.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_insertDisk(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jstring {
+    let error = match text(&mut env, &path) {
+        Some(path) => runner::insert(path.into()).err(),
+        None => None,
+    };
+    reply(&mut env, error.map(|e| format!("{e:#}")))
 }

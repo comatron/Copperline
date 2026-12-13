@@ -9,8 +9,15 @@ class Controls {
     private var pad = 0
     private var stick = 0
     private var hat = 0
+    private var touch = 0
 
-    private fun push() = Native.setButtons(pad or stick or hat)
+    private fun push() = Native.setButtons(pad or stick or hat or touch)
+
+    /** The on-screen controller. */
+    fun touch(mask: Int) {
+        touch = mask
+        push()
+    }
 
     private fun bit(keyCode: Int): Int = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_UP -> 1 shl 4
@@ -68,7 +75,7 @@ class Controls {
     }
 
     fun release() {
-        pad = 0; stick = 0; hat = 0
+        pad = 0; stick = 0; hat = 0; touch = 0
         push()
     }
 

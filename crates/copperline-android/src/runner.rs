@@ -23,7 +23,12 @@ static MOUSE_HELD: AtomicU32 = AtomicU32::new(0);
 /// two frames.
 static MOUSE_LATCH: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static PAUSED: AtomicBool = AtomicBool::new(false);
-static RUNNING: Mutex<Option<(mpsc::Sender<()>, JoinHandle<()>)>> = Mutex::new(None);
+static RUNNING: Mutex<Option<(mpsc::Sender<Command>, JoinHandle<()>)>> = Mutex::new(None);
+
+enum Command {
+    Stop,
+    Insert(PathBuf),
+}
 
 pub fn set_dirs(system: PathBuf, save: PathBuf) {
     *DIRS.lock().unwrap() = Some((system, save));
@@ -66,12 +71,43 @@ pub fn pause(paused: bool) {
 
 pub fn stop() {
     if let Some((tx, join)) = RUNNING.lock().unwrap().take() {
-        let _ = tx.send(());
+        let _ = tx.send(Command::Stop);
         let _ = join.join();
     }
 }
 
-pub fn start(model: &str, video: &str, content: Option<PathBuf>) -> Result<()> {
+/// Put another disk into DF0 while the machine runs.
+pub fn insert(path: PathBuf) -> Result<()> {
+    let running = RUNNING.lock().unwrap();
+    let (tx, _) = running
+        .as_ref()
+        .ok_or_else(|| anyhow!("the machine is not running"))?;
+    tx.send(Command::Insert(path))
+        .map_err(|_| anyhow!("the machine has stopped"))
+}
+
+/// `chip=1024;slow=0;fast=2048` (KB) and `wp=1`: what the settings screen
+/// changes from the machine's defaults. Returns whether disks are write
+/// protected.
+fn apply_options(config: &mut copperline::config::Config, options: &str) -> Result<bool> {
+    let mut protected = false;
+    for pair in options.split(';').filter(|p| !p.is_empty()) {
+        let (key, value) = pair
+            .split_once('=')
+            .ok_or_else(|| anyhow!("bad option {pair}"))?;
+        let kb = || -> Result<usize> { Ok(value.parse::<usize>()? * 1024) };
+        match key {
+            "chip" => config.chip_ram_bytes = kb()?,
+            "slow" => config.slow_ram_bytes = kb()?,
+            "fast" => config.fast_ram_bytes = kb()?,
+            "wp" => protected = value == "1",
+            _ => {}
+        }
+    }
+    Ok(protected)
+}
+
+pub fn start(model: &str, video: &str, content: Option<PathBuf>, options: &str) -> Result<()> {
     stop();
     let (system, save) = DIRS
         .lock()
@@ -83,8 +119,9 @@ pub fn start(model: &str, video: &str, content: Option<PathBuf>) -> Result<()> {
         system.join(format!("kickstart-{lower}.rom")).is_file()
             || system.join("kickstart.rom").is_file()
     };
-    let config = configuration(model, video, kickstart, &system)?;
-    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    let mut config = configuration(model, video, kickstart, &system)?;
+    let protected = apply_options(&mut config, options)?;
+    let (stop_tx, stop_rx) = mpsc::channel::<Command>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     let model = model.to_string();
     let join = std::thread::Builder::new()
@@ -94,7 +131,7 @@ pub fn start(model: &str, video: &str, content: Option<PathBuf>) -> Result<()> {
                 &config,
                 content.as_deref(),
                 save,
-                false,
+                protected,
                 &system,
                 false,
             ) {
@@ -129,10 +166,26 @@ pub fn start(model: &str, video: &str, content: Option<PathBuf>) -> Result<()> {
     }
 }
 
-fn run(core: &mut Core, ring: &Ring, stop: &mpsc::Receiver<()>) {
+fn insert_disk(core: &mut Core, path: &std::path::Path) -> Result<()> {
+    core.set_ejected(true)?;
+    if core.disks.is_empty() {
+        core.add()?;
+    }
+    core.replace(0, Some(path))?;
+    core.select(0)?;
+    core.set_ejected(false)
+}
+
+fn run(core: &mut Core, ring: &Ring, commands: &mpsc::Receiver<Command>) {
     loop {
-        if stop.try_recv().is_ok() {
-            return;
+        match commands.try_recv() {
+            Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
+            Ok(Command::Insert(path)) => {
+                if let Err(e) = insert_disk(core, &path) {
+                    log::warn!("disk change failed: {e:#}");
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
         }
         // The sound card is the clock: run a frame when the ring has room.
         let sound_frames = core.av_info().timing.sample_rate / core.av_info().timing.fps;

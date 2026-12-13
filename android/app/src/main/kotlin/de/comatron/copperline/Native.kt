@@ -9,7 +9,10 @@ object Native {
     external fun init(systemDir: String, saveDir: String)
 
     /** Null on success, else the error text. */
-    external fun start(model: String, video: String, content: String?): String?
+    external fun start(model: String, video: String, content: String?, options: String): String?
+
+    /** Change the disk in DF0 while running. Null on success. */
+    external fun insertDisk(path: String): String?
     external fun stop()
     external fun pause(paused: Boolean)
     external fun setSurface(surface: android.view.Surface?)

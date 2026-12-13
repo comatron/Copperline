@@ -1,18 +1,22 @@
 package de.comatron.copperline
 
-import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -24,28 +28,45 @@ import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 
 /**
- * One screen: the picture, and over it the menu while the machine is not
- * running. The menu is plain Android buttons, so a controller drives it
- * (D-pad moves, A selects, B goes back).
+ * The picture, with over it: the three-dot menu (keyboard, disk, touch
+ * controller, settings), the on-screen keyboard and controller, the start
+ * menu and the settings. Menus are plain Android views, so a controller
+ * drives them (D-pad moves, A selects, B goes back).
  */
 class MainActivity : ComponentActivity() {
     private val controls = Controls()
     private val pointer = Pointer()
+    private val prefs by lazy { getSharedPreferences("copperline", Context.MODE_PRIVATE) }
+
+    private lateinit var root: FrameLayout
     private lateinit var surface: SurfaceView
+    private lateinit var touchLayer: View
+    private lateinit var keyLeft: KeyboardView
+    private lateinit var keyRight: KeyboardView
+    private lateinit var keyFull: KeyboardView
+    private lateinit var dpad: DpadView
+    private lateinit var fire: FireView
+    private lateinit var overflow: LinearLayout
+    private lateinit var overflowItems: LinearLayout
     private lateinit var menu: LinearLayout
     private lateinit var status: TextView
-    private lateinit var machineButton: Button
-    private lateinit var videoButton: Button
     private lateinit var resumeButton: Button
-    private val prefs by lazy { getSharedPreferences("copperline", Context.MODE_PRIVATE) }
-    private var running = false
+    private lateinit var settingsView: SettingsView
 
-    private var model: String
-        get() = prefs.getString("model", "A500")!!
-        set(v) = prefs.edit().putString("model", v).apply()
-    private var video: String
-        get() = prefs.getString("video", "PAL")!!
-        set(v) = prefs.edit().putString("video", v).apply()
+    private var running = false
+    private var keyboardOn = false
+    private var touchOn = false
+    private var portrait = false
+    private var padMask = 0
+    private var fireMask = 0
+    private var lastW = 0
+    private var lastH = 0
+
+    private fun setting(key: String): String {
+        val all = Settings.machine + Settings.input
+        return Settings.get(prefs, all.first { it.key == key })
+    }
+
     private var disk: String?
         get() = prefs.getString("disk", null)
         set(v) = prefs.edit().putString("disk", v).apply()
@@ -56,9 +77,9 @@ class MainActivity : ComponentActivity() {
 
     private val pickRom = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val name = if (model == "A1200") "kickstart-a1200.rom" else "kickstart.rom"
+            val name = if (setting("model") == "A1200") "kickstart-a1200.rom" else "kickstart.rom"
             copyTo(it, File(systemDir, name))
-            toast("Kickstart gespeichert ($name)")
+            toast("Kickstart gespeichert ($name). Gilt beim nächsten Start der Maschine.")
             refresh()
         }
     }
@@ -67,7 +88,11 @@ class MainActivity : ComponentActivity() {
             val target = File(disksDir, displayName(it) ?: "disk.adf")
             copyTo(it, target)
             disk = target.absolutePath
-            toast("Disk: ${target.name}")
+            if (running) {
+                Native.insertDisk(target.absolutePath)?.let { e -> toast(e) } ?: toast("Disk: ${target.name}")
+            } else {
+                toast("Disk: ${target.name}")
+            }
             refresh()
         }
     }
@@ -76,6 +101,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Native.init(systemDir.absolutePath, saveDir.absolutePath)
+        touchOn = setting("touchpad") == "1"
+        pointer.gain = setting("speed").toFloat()
 
         surface = SurfaceView(this)
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -90,18 +117,131 @@ class MainActivity : ComponentActivity() {
                 Native.setSurface(null)
             }
         })
-        surface.isFocusable = true
-        surface.isFocusableInTouchMode = true
-        surface.setOnTouchListener { _, e -> running && menu.visibility != View.VISIBLE && pointer.touch(e) }
-        surface.setOnCapturedPointerListener { _, e -> pointer.captured(e) }
+        touchLayer = View(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnTouchListener { _, e -> gameActive() && pointer.touch(e) }
+            setOnCapturedPointerListener { _, e -> pointer.captured(e) }
+        }
+        keyLeft = KeyboardView(this, KeyLayout.left)
+        keyRight = KeyboardView(this, KeyLayout.right)
+        keyFull = KeyboardView(this, KeyLayout.full)
+        dpad = DpadView(this) { padMask = it; controls.touch(padMask or fireMask) }
+        fire = FireView(this) { fireMask = it; controls.touch(padMask or fireMask) }
+        overflow = buildOverflow()
         menu = buildMenu()
-        setContentView(FrameLayout(this).apply {
+        settingsView = SettingsView(this, prefs, { applySettings() }, { pickRom.launch(arrayOf("*/*")) }, { closeSettings() })
+        settingsView.visibility = View.GONE
+
+        root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            addView(surface, FrameLayout.LayoutParams(-1, -1))
-            addView(menu, FrameLayout.LayoutParams(-1, -1))
-        })
+            for (v in listOf(surface, touchLayer, keyLeft, keyRight, keyFull, dpad, fire, overflow, menu, settingsView)) {
+                addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            }
+            addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
+                if (r - l != lastW || b - t != lastH) {
+                    lastW = r - l
+                    lastH = b - t
+                    post { relayout(lastW, lastH) }
+                }
+            }
+        }
+        setContentView(root)
         hideBars()
         refresh()
+        applyVisibility()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun gameActive() =
+        running && menu.visibility != View.VISIBLE && settingsView.visibility != View.VISIBLE
+
+    // ---------------------------------------------------------------- layout
+
+    private fun relayout(w: Int, h: Int) {
+        portrait = h > w
+        val pictureH = if (portrait) w * 3 / 4 else h
+        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, pictureH, Gravity.TOP)
+        val below = h - pictureH
+        if (portrait) {
+            keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, minOf(below, (w * 0.62f).toInt()), Gravity.BOTTOM)
+        } else {
+            val kw = (w * 0.26f).toInt()
+            val kh = (h * 0.78f).toInt()
+            keyLeft.layoutParams = FrameLayout.LayoutParams(kw, kh, Gravity.BOTTOM or Gravity.START)
+            keyRight.layoutParams = FrameLayout.LayoutParams(kw, kh, Gravity.BOTTOM or Gravity.END)
+        }
+        val pad = if (portrait) minOf((below * 0.9f).toInt(), (w * 0.46f).toInt()) else (h * 0.42f).toInt()
+        dpad.layoutParams = FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.START).apply {
+            setMargins(dp(16), dp(16), dp(16), dp(16))
+        }
+        fire.layoutParams = FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(dp(16), dp(16), dp(16), dp(16))
+        }
+        overflow.layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(8))
+        }
+        applyVisibility()
+    }
+
+    private fun applyVisibility() {
+        keyFull.visibility = if (keyboardOn && portrait) View.VISIBLE else View.GONE
+        keyLeft.visibility = if (keyboardOn && !portrait) View.VISIBLE else View.GONE
+        keyRight.visibility = if (keyboardOn && !portrait) View.VISIBLE else View.GONE
+        val pads = touchOn && !keyboardOn && gameActive()
+        dpad.visibility = if (pads) View.VISIBLE else View.GONE
+        fire.visibility = if (pads) View.VISIBLE else View.GONE
+        overflow.visibility = if (gameActive()) View.VISIBLE else View.GONE
+        if (!keyboardOn) {
+            keyLeft.releaseAll(); keyRight.releaseAll(); keyFull.releaseAll()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        hideBars()
+    }
+
+    // ------------------------------------------------------------- the menus
+
+    private fun circle(glyph: String, click: () -> Unit) = TextView(this).apply {
+        text = glyph
+        textSize = 22f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(150, 20, 20, 24))
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(6) }
+        isFocusable = true
+        setOnClickListener { click() }
+    }
+
+    /** The three dots at the top right; they unfold the icons under them. */
+    private fun buildOverflow(): LinearLayout {
+        overflowItems = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(circle("⌨") { keyboardOn = !keyboardOn; applyVisibility(); fold() })
+            addView(circle("💾") { fold(); pickDisk.launch(arrayOf("*/*")) })
+            addView(circle("🎮") { touchOn = !touchOn; applyVisibility(); fold() })
+            addView(circle("⚙") { fold(); openSettings() })
+            addView(circle("☰") { fold(); showMenu() })
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(circle("⋮") {
+                overflowItems.visibility = if (overflowItems.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            })
+            addView(overflowItems)
+        }
+    }
+
+    private fun fold() {
+        overflowItems.visibility = View.GONE
     }
 
     private fun buildMenu(): LinearLayout {
@@ -111,44 +251,65 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { click() }
         }
         status = TextView(this).apply { setTextColor(Color.WHITE); textSize = 16f }
-        machineButton = button("") {
-            model = if (model == "A500") "A1200" else "A500"; refresh()
-        }
-        videoButton = button("") {
-            video = if (video == "PAL") "NTSC" else "PAL"; refresh()
-        }
         resumeButton = button("Weiter") { resume() }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.argb(220, 0, 0, 0))
+            setBackgroundColor(Color.argb(235, 0, 0, 0))
             setPadding(64, 32, 64, 32)
             addView(TextView(context).apply {
                 text = "Copperline"; setTextColor(Color.WHITE); textSize = 24f
             })
             addView(status)
-            addView(machineButton)
-            addView(videoButton)
-            addView(button("Kickstart-ROM wählen") { pickRom.launch(arrayOf("*/*")) })
-            addView(button("Disk wählen (ADF, IPF, HDF …)") { pickDisk.launch(arrayOf("*/*")) })
-            addView(button("Starten") { start() })
             addView(resumeButton)
+            addView(button("Disk wählen (ADF, IPF, HDF …)") { pickDisk.launch(arrayOf("*/*")) })
+            addView(button("Einstellungen") { openSettings() })
+            addView(button(if (running) "Neu starten" else "Starten") { start() })
         }
     }
 
     private fun refresh() {
-        machineButton.text = "Maschine: $model"
-        videoButton.text = "Video: $video"
+        val model = setting("model")
         val rom = File(systemDir, if (model == "A1200") "kickstart-a1200.rom" else "kickstart.rom")
-        status.text = "ROM: " + (if (rom.exists()) "ja" else "eingebautes AROS") +
-            "   Disk: " + (disk?.let { File(it).name } ?: "keine")
+        status.text = "$model ${setting("video")}   ROM: " + (if (rom.exists()) "ja" else "eingebautes AROS") +
+            "\nDisk: " + (disk?.let { File(it).name } ?: "keine")
         resumeButton.visibility = if (running) View.VISIBLE else View.GONE
+        (menu.getChildAt(menu.childCount - 1) as? Button)?.text = if (running) "Neu starten" else "Starten"
     }
 
+    private fun openSettings() {
+        controls.release(); pointer.release()
+        if (running) Native.pause(true)
+        settingsView.visibility = View.VISIBLE
+        settingsView.requestFocus()
+        applyVisibility()
+    }
+
+    private fun closeSettings() {
+        settingsView.visibility = View.GONE
+        if (running && menu.visibility != View.VISIBLE) {
+            Native.pause(false)
+            grabMouse()
+        }
+        refresh()
+        applyVisibility()
+    }
+
+    private fun applySettings() {
+        settingsView.visibility = View.GONE
+        start()
+    }
+
+    // --------------------------------------------------------------- running
+
     private fun start() {
-        val error = Native.start(model, video, disk)
+        pointer.gain = setting("speed").toFloat()
+        Native.stop()
+        val error = Native.start(setting("model"), setting("video"), disk, Settings.options(prefs))
         if (error != null) {
+            running = false
             toast(error)
+            refresh()
             return
         }
         running = true
@@ -156,6 +317,8 @@ class MainActivity : ComponentActivity() {
         menu.visibility = View.GONE
         hideBars()
         grabMouse()
+        refresh()
+        applyVisibility()
     }
 
     private fun resume() {
@@ -163,31 +326,41 @@ class MainActivity : ComponentActivity() {
         menu.visibility = View.GONE
         hideBars()
         grabMouse()
-    }
-
-    /** A connected mouse gets the pointer for itself (relative motion). */
-    private fun grabMouse() {
-        val hasMouse = android.view.InputDevice.getDeviceIds().any {
-            android.view.InputDevice.getDevice(it)?.supportsSource(android.view.InputDevice.SOURCE_MOUSE) == true
-        }
-        if (hasMouse) {
-            surface.requestFocus()
-            surface.requestPointerCapture()
-        }
+        applyVisibility()
     }
 
     private fun showMenu() {
         controls.release()
         pointer.release()
-        surface.releasePointerCapture()
+        touchLayer.releasePointerCapture()
         Native.pause(true)
         refresh()
         menu.visibility = View.VISIBLE
         menu.requestFocus()
+        applyVisibility()
+    }
+
+    /** A connected mouse gets the pointer for itself (relative motion). */
+    private fun grabMouse() {
+        val hasMouse = InputDevice.getDeviceIds().any {
+            InputDevice.getDevice(it)?.supportsSource(InputDevice.SOURCE_MOUSE) == true
+        }
+        if (hasMouse) {
+            touchLayer.requestFocus()
+            touchLayer.requestPointerCapture()
+        }
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (running && menu.visibility != View.VISIBLE) {
+        val back = e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B
+        if (settingsView.visibility == View.VISIBLE) {
+            if (back) {
+                if (e.action == KeyEvent.ACTION_UP) closeSettings()
+                return true
+            }
+            return super.dispatchKeyEvent(e)
+        }
+        if (gameActive()) {
             if (e.keyCode == KeyEvent.KEYCODE_BUTTON_START || e.keyCode == KeyEvent.KEYCODE_BACK ||
                 e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE
             ) {
@@ -206,13 +379,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
-        if (running && menu.visibility != View.VISIBLE) {
-            if (e.source and android.view.InputDevice.SOURCE_JOYSTICK == android.view.InputDevice.SOURCE_JOYSTICK &&
-                e.actionMasked == MotionEvent.ACTION_MOVE
-            ) {
-                pointer.stick(e)
-                if (controls.motion(e)) return true
-            }
+        if (gameActive() && e.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK &&
+            e.actionMasked == MotionEvent.ACTION_MOVE
+        ) {
+            pointer.stick(e)
+            if (controls.motion(e)) return true
         }
         return super.dispatchGenericMotionEvent(e)
     }
@@ -227,7 +398,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideBars()
-        if (running && menu.visibility != View.VISIBLE) Native.pause(false)
+        if (gameActive()) Native.pause(false)
     }
 
     override fun onDestroy() {
@@ -251,7 +422,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun preferHighRefresh(h: SurfaceHolder) {
         val display = display ?: return
-        val base = if (video == "PAL") 50f else 60f
+        val base = if (setting("video") == "PAL") 50f else 60f
         val current = display.mode
         val best = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
