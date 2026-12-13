@@ -42,6 +42,10 @@ object Settings {
             "auto",
         ),
         Setting("wp", "Disketten schreibgeschützt", listOf("0" to "Aus", "1" to "An"), "1"),
+        Setting(
+            "ra", "Run-Ahead (weniger Eingabeverzögerung, braucht mehr Rechenleistung)",
+            listOf("0" to "Aus", "1" to "1 Frame", "2" to "2 Frames"), "0",
+        ),
         Setting("fs", "Floppy-Geräusche (nur A500)", listOf("0" to "Aus", "1" to "An"), "1"),
     )
     /** Shown and applied at once, without restarting the machine. */
@@ -67,10 +71,10 @@ object Settings {
     /** The options string for the core: only what differs from the machine's defaults. */
     fun options(prefs: SharedPreferences): String {
         val out = ArrayList<String>()
-        for (key in listOf("chip", "slow", "fast", "wp")) {
+        for (key in listOf("chip", "slow", "fast", "wp", "ra")) {
             val s = machine.first { it.key == key }
             val v = get(prefs, s)
-            if (v != "auto" && !(key == "wp" && v == "0")) out.add("$key=$v")
+            if (v != "auto" && !((key == "wp" || key == "ra") && v == "0")) out.add("$key=$v")
         }
         if (get(prefs, look.first { it.key == "crt" }) == "0") out.add("crt=0")
         return out.joinToString(";")

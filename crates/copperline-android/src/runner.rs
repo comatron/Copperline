@@ -23,6 +23,8 @@ static MOUSE_HELD: AtomicU32 = AtomicU32::new(0);
 /// two frames.
 static MOUSE_LATCH: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static PAUSED: AtomicBool = AtomicBool::new(false);
+/// Extra frames emulated ahead of the one shown (0 = off), then rolled back.
+static RUN_AHEAD: AtomicU32 = AtomicU32::new(0);
 static RUNNING: Mutex<Option<(mpsc::Sender<Command>, JoinHandle<()>)>> = Mutex::new(None);
 
 enum Command {
@@ -92,6 +94,7 @@ pub fn insert(path: PathBuf) -> Result<()> {
 fn apply_options(config: &mut copperline::config::Config, options: &str) -> Result<bool> {
     let mut protected = false;
     video_options(options);
+    RUN_AHEAD.store(0, Ordering::Relaxed);
     for pair in options.split(';').filter(|p| !p.is_empty()) {
         let (key, value) = pair
             .split_once('=')
@@ -102,6 +105,7 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             "slow" => config.slow_ram_bytes = kb()?,
             "fast" => config.fast_ram_bytes = kb()?,
             "wp" => protected = value == "1",
+            "ra" => RUN_AHEAD.store(value.parse::<u32>().unwrap_or(0).min(2), Ordering::Relaxed),
             "fs" if !value.is_empty() => {
                 config.audio.floppy_sounds = true;
                 config.audio.floppy_sounds_set = Some(value.to_string());
@@ -224,6 +228,7 @@ fn insert_disk(core: &mut Core, path: &std::path::Path) -> Result<()> {
 }
 
 fn run(core: &mut Core, ring: &Ring, commands: &mpsc::Receiver<Command>) {
+    let mut state: Vec<u8> = Vec::new();
     loop {
         match commands.try_recv() {
             Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => return,
@@ -271,6 +276,27 @@ fn run(core: &mut Core, ring: &Ring, commands: &mpsc::Receiver<Command>) {
             return;
         }
         let samples = std::mem::take(&mut *core.audio.borrow_mut());
+        let ahead = RUN_AHEAD.load(Ordering::Relaxed);
+        if ahead > 0 {
+            // Run-ahead: remember this frame, emulate `ahead` more with the same input, show
+            // the last of them (the picture the input will produce) and go back.
+            state.resize(core.state_capacity, 0);
+            let result = core.serialize(&mut state).and_then(|()| {
+                for _ in 0..ahead {
+                    core.advance()?;
+                }
+                crate::video::present(&core.pixels, core.width, core.height);
+                core.unserialize(&state)
+            });
+            core.audio.borrow_mut().clear();
+            if let Err(e) = result {
+                log::error!("run-ahead off: {e:#}");
+                RUN_AHEAD.store(0, Ordering::Relaxed);
+                crate::video::present(&core.pixels, core.width, core.height);
+            }
+            ring.push(&samples);
+            continue;
+        }
         ring.push(&samples);
         crate::video::present(&core.pixels, core.width, core.height);
     }
