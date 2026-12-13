@@ -46,8 +46,8 @@ object Settings {
     val input = listOf(
         Setting(
             "speed", "Mausgeschwindigkeit",
-            listOf("0.45" to "Langsam", "0.7" to "Normal", "1.0" to "Schnell", "1.4" to "Sehr schnell"),
-            "0.7",
+            listOf("0.25" to "Langsam", "0.4" to "Normal", "0.6" to "Schnell", "0.9" to "Sehr schnell"),
+            "0.4",
         ),
         Setting("touchpad", "Touch-Steuerung beim Start", listOf("0" to "Aus", "1" to "An"), "0"),
     )
@@ -71,6 +71,7 @@ class SettingsView(
     context: Context,
     private val prefs: SharedPreferences,
     private val onApply: () -> Unit,
+    private val onDisk: () -> Unit,
     private val onRom: () -> Unit,
     private val onClose: () -> Unit,
 ) : ScrollView(context) {
@@ -85,13 +86,15 @@ class SettingsView(
         setBackgroundColor(Color.rgb(18, 18, 20))
         isFillViewport = true
         addView(list)
+        title("Laufwerk")
+        list.addView(button("Disk wählen (ADF, IPF, HDF …)") { onDisk() })
         title("Maschine")
         Settings.machine.forEach { row(it) }
         list.addView(button("Kickstart-ROM wählen …") { onRom() })
         title("Eingabe")
         Settings.input.forEach { row(it) }
-        list.addView(button("Übernehmen und Maschine neu starten") { onApply() })
-        list.addView(button("Zurück") { onClose() })
+        list.addView(button("Maschine neu starten (Änderungen übernehmen)") { onApply() })
+        list.addView(button("Zurück zum Spiel") { onClose() })
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

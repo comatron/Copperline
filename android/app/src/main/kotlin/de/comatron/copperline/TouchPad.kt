@@ -4,13 +4,13 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.hypot
 import kotlin.math.min
 
-/** The on-screen joystick: a cross for the direction. */
+/** The on-screen joystick: a plain cross, as on a console pad. */
 class DpadView(context: Context, private val onMask: (Int) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var mask = 0
@@ -19,27 +19,20 @@ class DpadView(context: Context, private val onMask: (Int) -> Unit) : View(conte
         val cx = width / 2f
         val cy = height / 2f
         val r = min(width, height) / 2f
-        paint.style = Paint.Style.FILL
-        paint.color = Color.argb(70, 255, 255, 255)
-        c.drawCircle(cx, cy, r, paint)
-        fun arrow(bit: Int, dx: Float, dy: Float) {
-            val on = mask and bit != 0
-            paint.color = if (on) Color.argb(230, 70, 140, 230) else Color.argb(150, 255, 255, 255)
-            val path = Path()
-            val a = r * 0.55f
-            val b = r * 0.22f
-            val px = -dy
-            val py = dx
-            path.moveTo(cx + dx * a, cy + dy * a)
-            path.lineTo(cx + dx * (a - r * 0.3f) + px * b, cy + dy * (a - r * 0.3f) + py * b)
-            path.lineTo(cx + dx * (a - r * 0.3f) - px * b, cy + dy * (a - r * 0.3f) - py * b)
-            path.close()
-            c.drawPath(path, paint)
+        val arm = r * 0.34f // half the width of an arm
+        fun rect(bit: Int, l: Float, t: Float, rr: Float, b: Float) {
+            paint.style = Paint.Style.FILL
+            paint.color = if (mask and bit != 0) Color.argb(220, 70, 140, 230) else Color.argb(110, 255, 255, 255)
+            c.drawRoundRect(RectF(l, t, rr, b), arm * 0.35f, arm * 0.35f, paint)
         }
-        arrow(1 shl 4, 0f, -1f)
-        arrow(1 shl 5, 0f, 1f)
-        arrow(1 shl 6, -1f, 0f)
-        arrow(1 shl 7, 1f, 0f)
+        // The centre first, then the four arms over it.
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(110, 255, 255, 255)
+        c.drawRoundRect(RectF(cx - arm, cy - arm, cx + arm, cy + arm), arm * 0.2f, arm * 0.2f, paint)
+        rect(1 shl 4, cx - arm, cy - r, cx + arm, cy - arm)
+        rect(1 shl 5, cx - arm, cy + arm, cx + arm, cy + r)
+        rect(1 shl 6, cx - r, cy - arm, cx - arm, cy + arm)
+        rect(1 shl 7, cx + arm, cy - arm, cx + r, cy + arm)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
