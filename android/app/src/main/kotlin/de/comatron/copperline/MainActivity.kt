@@ -228,7 +228,7 @@ class MainActivity : ComponentActivity() {
         val picW = (if (portrait) w else h * 4 / 3) * scaled
         val picH = picW * 3 / 4
         val picX = (w - picW) / 2
-        val picY = if (portrait) top + (pictureH - picH) / 2 else (h - picH) / 2
+        val picY = (h - picH) / 2 // vertically centred on the screen, in both orientations
         Native.setPicture(picX, picY, picW, picH)
         val below = h - top - pictureH
         if (portrait) {
