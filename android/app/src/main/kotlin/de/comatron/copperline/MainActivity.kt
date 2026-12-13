@@ -30,6 +30,7 @@ import java.io.File
  */
 class MainActivity : ComponentActivity() {
     private val controls = Controls()
+    private val pointer = Pointer()
     private lateinit var surface: SurfaceView
     private lateinit var menu: LinearLayout
     private lateinit var status: TextView
@@ -89,6 +90,10 @@ class MainActivity : ComponentActivity() {
                 Native.setSurface(null)
             }
         })
+        surface.isFocusable = true
+        surface.isFocusableInTouchMode = true
+        surface.setOnTouchListener { _, e -> running && menu.visibility != View.VISIBLE && pointer.touch(e) }
+        surface.setOnCapturedPointerListener { _, e -> pointer.captured(e) }
         menu = buildMenu()
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -150,16 +155,31 @@ class MainActivity : ComponentActivity() {
         Native.pause(false)
         menu.visibility = View.GONE
         hideBars()
+        grabMouse()
     }
 
     private fun resume() {
         Native.pause(false)
         menu.visibility = View.GONE
         hideBars()
+        grabMouse()
+    }
+
+    /** A connected mouse gets the pointer for itself (relative motion). */
+    private fun grabMouse() {
+        val hasMouse = android.view.InputDevice.getDeviceIds().any {
+            android.view.InputDevice.getDevice(it)?.supportsSource(android.view.InputDevice.SOURCE_MOUSE) == true
+        }
+        if (hasMouse) {
+            surface.requestFocus()
+            surface.requestPointerCapture()
+        }
     }
 
     private fun showMenu() {
         controls.release()
+        pointer.release()
+        surface.releasePointerCapture()
         Native.pause(true)
         refresh()
         menu.visibility = View.VISIBLE
@@ -174,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 if (e.action == KeyEvent.ACTION_UP) showMenu()
                 return true
             }
+            if (pointer.trigger(e.keyCode, e.action == KeyEvent.ACTION_DOWN)) return true
             if (controls.key(e)) return true
         } else if (running && menu.visibility == View.VISIBLE &&
             (e.keyCode == KeyEvent.KEYCODE_BUTTON_START || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)
@@ -185,7 +206,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
-        if (running && menu.visibility != View.VISIBLE && controls.motion(e)) return true
+        if (running && menu.visibility != View.VISIBLE) {
+            if (e.source and android.view.InputDevice.SOURCE_JOYSTICK == android.view.InputDevice.SOURCE_JOYSTICK &&
+                e.actionMasked == MotionEvent.ACTION_MOVE
+            ) {
+                pointer.stick(e)
+                if (controls.motion(e)) return true
+            }
+        }
         return super.dispatchGenericMotionEvent(e)
     }
 
@@ -193,6 +221,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         if (running) Native.pause(true)
         controls.release()
+        pointer.release()
     }
 
     override fun onResume() {

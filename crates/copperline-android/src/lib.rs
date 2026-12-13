@@ -119,3 +119,36 @@ pub extern "system" fn Java_de_comatron_copperline_Native_setKey(
 ) {
     runner::set_key(code as u32, down != 0);
 }
+
+/// `Native.mouseMove(dx, dy)`: relative mouse motion in Amiga mouse units.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_mouseMove(
+    _env: JNIEnv,
+    _class: JClass,
+    dx: jint,
+    dy: jint,
+) {
+    runner::mouse_move(dx, dy);
+}
+
+/// `Native.mouseStick(x, y)`: a stick driving the mouse, -1000..=1000.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_mouseStick(
+    _env: JNIEnv,
+    _class: JClass,
+    x: jint,
+    y: jint,
+) {
+    runner::mouse_stick(x, y);
+}
+
+/// `Native.mouseButton(button, down)`: 0 left, 1 right, 2 middle.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_mouseButton(
+    _env: JNIEnv,
+    _class: JClass,
+    button: jint,
+    down: jboolean,
+) {
+    runner::mouse_button(button as u32, down != 0);
+}

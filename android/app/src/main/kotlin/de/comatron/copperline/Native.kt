@@ -17,4 +17,9 @@ object Native {
     /** Joypad as libretro numbers it: 0 B, 1 Y, 2 select, 3 start, 4-7 up/down/left/right, 8 A, 9 X, 10 L, 11 R. */
     external fun setButtons(mask: Int)
     external fun setKey(code: Int, down: Boolean)
+
+    /** Mouse in Amiga units; button 0 left, 1 right, 2 middle. */
+    external fun mouseMove(dx: Int, dy: Int)
+    external fun mouseStick(x: Int, y: Int)
+    external fun mouseButton(button: Int, down: Boolean)
 }

@@ -7,7 +7,7 @@ use anyhow::{anyhow, Result};
 use copperline_libretro::abi;
 use copperline_libretro::core::{configuration, Core};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -15,6 +15,13 @@ use std::time::Duration;
 static DIRS: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 static BUTTONS: AtomicU32 = AtomicU32::new(0);
 static KEYS: [AtomicBool; 323] = [const { AtomicBool::new(false) }; 323];
+static MOUSE_D: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+/// Right-stick mouse, -1000..=1000 per axis.
+static MOUSE_STICK: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+static MOUSE_HELD: AtomicU32 = AtomicU32::new(0);
+/// Frames a press stays down at least, so a quick tap is not lost between
+/// two frames.
+static MOUSE_LATCH: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static RUNNING: Mutex<Option<(mpsc::Sender<()>, JoinHandle<()>)>> = Mutex::new(None);
 
@@ -28,6 +35,30 @@ pub fn set_key(code: u32, down: bool) {
     if let Some(key) = KEYS.get(code as usize) {
         key.store(down, Ordering::Relaxed);
     }
+}
+pub fn mouse_move(dx: i32, dy: i32) {
+    MOUSE_D[0].fetch_add(dx, Ordering::Relaxed);
+    MOUSE_D[1].fetch_add(dy, Ordering::Relaxed);
+}
+pub fn mouse_stick(x: i32, y: i32) {
+    MOUSE_STICK[0].store(x, Ordering::Relaxed);
+    MOUSE_STICK[1].store(y, Ordering::Relaxed);
+}
+/// Button 0 left, 1 right, 2 middle.
+pub fn mouse_button(button: u32, down: bool) {
+    if button > 2 {
+        return;
+    }
+    if down {
+        MOUSE_HELD.fetch_or(1 << button, Ordering::Relaxed);
+        MOUSE_LATCH[button as usize].store(3, Ordering::Relaxed);
+    } else {
+        MOUSE_HELD.fetch_and(!(1 << button), Ordering::Relaxed);
+    }
+}
+fn mouse_down(button: usize) -> bool {
+    MOUSE_HELD.load(Ordering::Relaxed) >> button & 1 != 0
+        || MOUSE_LATCH[button].load(Ordering::Relaxed) > 0
 }
 pub fn pause(paused: bool) {
     PAUSED.store(paused, Ordering::Relaxed);
@@ -118,8 +149,23 @@ fn run(core: &mut Core, ring: &Ring, stop: &mpsc::Receiver<()>) {
                     .get(id as usize)
                     .map_or(0, |k| i16::from(k.load(Ordering::Relaxed))),
                 abi::JOYPAD if port == 0 => i16::from(buttons >> id & 1 != 0),
+                abi::MOUSE if port == 0 => match id {
+                    0 | 1 => {
+                        let axis = id as usize;
+                        let moved = MOUSE_D[axis].swap(0, Ordering::Relaxed)
+                            + MOUSE_STICK[axis].load(Ordering::Relaxed) / 100;
+                        moved.clamp(-32768, 32767) as i16
+                    }
+                    2 => i16::from(mouse_down(0)),
+                    3 => i16::from(mouse_down(1)),
+                    6 => i16::from(mouse_down(2)),
+                    _ => 0,
+                },
                 _ => 0,
             });
+        for latch in &MOUSE_LATCH {
+            let _ = latch.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+        }
         if let Err(e) = core.advance() {
             log::error!("the machine stopped: {e:#}");
             return;

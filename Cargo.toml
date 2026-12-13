@@ -606,6 +606,9 @@ codegen-units = 1
 # automatic debuginfo stripping can misalign Mach-O dylib LINKEDIT tables
 # rejected by macOS 27's loader (rust#157750). Profiles inheriting from
 # release (`ci` below) inherit this override.
+[profile.release.package.copperline-android]
+strip = "symbols"
+
 [profile.release.package.copperline-libretro]
 strip = "none"
 
