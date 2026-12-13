@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var keyboardOn = false
     private var touchOn = false
     private var portrait = false
+    private var narrow = false
     private var padMask = 0
     private var fireMask = 0
     /** No Kickstart ROM yet: the monitor shows the "insert Kickstart" screen. */
@@ -242,14 +243,23 @@ class MainActivity : ComponentActivity() {
         // picture is a little smaller, so some of the monitor's frame stays in view.
         surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         val scaled = if (setting("scene") != "none") 0.9f else 1f
-        val picW = (if (portrait) w else h * 4 / 3) * scaled
-        val picH = picW * 3 / 4
+        // A narrow landscape screen (a 4:3 handheld) has no room beside the picture: the
+        // keyboard goes along the bottom, as in portrait, and the picture shrinks above it.
+        narrow = !portrait && w < h * 1.7f
+        val keyH = if (narrow) (h * 0.46f).toInt() else 0
+        var picW = (if (portrait) w else h * 4 / 3) * scaled
+        var picH = picW * 3 / 4
+        if (narrow && keyboardOn) {
+            picH = (h - keyH) * 0.97f
+            picW = picH * 4 / 3
+        }
         val picX = (w - picW) / 2
-        // Centred on the screen; in portrait with the keyboard up it moves into the free
-        // space above the keyboard.
+        // Centred on the screen; with the keyboard up it moves into the free space above it.
         val picY = if (portrait && keyboardOn) {
             val free = h - minOf(h - top - pictureH, (w * 0.62f).toInt()) - top
             top + maxOf(0f, (free - picH) / 2)
+        } else if (narrow && keyboardOn) {
+            (h - keyH - picH) / 2
         } else {
             (h - picH) / 2
         }
@@ -257,6 +267,8 @@ class MainActivity : ComponentActivity() {
         val below = h - top - pictureH
         if (portrait) {
             keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, minOf(below, (w * 0.62f).toInt()), Gravity.BOTTOM)
+        } else if (narrow) {
+            keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, keyH, Gravity.BOTTOM)
         } else {
             val kw = (w * 0.26f).toInt()
             val kh = (h * 0.78f).toInt()
@@ -299,9 +311,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyVisibility() {
-        keyFull.visibility = if (keyboardOn && portrait) View.VISIBLE else View.GONE
-        keyLeft.visibility = if (keyboardOn && !portrait) View.VISIBLE else View.GONE
-        keyRight.visibility = if (keyboardOn && !portrait) View.VISIBLE else View.GONE
+        keyFull.visibility = if (keyboardOn && (portrait || narrow)) View.VISIBLE else View.GONE
+        keyLeft.visibility = if (keyboardOn && !portrait && !narrow) View.VISIBLE else View.GONE
+        keyRight.visibility = if (keyboardOn && !portrait && !narrow) View.VISIBLE else View.GONE
         val pads = touchOn && !keyboardOn && gameActive()
         dpad.visibility = if (pads) View.VISIBLE else View.GONE
         fire.visibility = if (pads) View.VISIBLE else View.GONE
