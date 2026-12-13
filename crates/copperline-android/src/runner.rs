@@ -101,6 +101,11 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             "slow" => config.slow_ram_bytes = kb()?,
             "fast" => config.fast_ram_bytes = kb()?,
             "wp" => protected = value == "1",
+            "crt" => crate::video::set_crt(value == "1"),
+            "fs" if !value.is_empty() => {
+                config.audio.floppy_sounds = true;
+                config.audio.floppy_sounds_set = Some(value.to_string());
+            }
             _ => {}
         }
     }

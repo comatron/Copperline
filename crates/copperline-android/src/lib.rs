@@ -11,6 +11,7 @@
 #![cfg(target_os = "android")]
 
 mod audio;
+mod render;
 mod runner;
 mod video;
 

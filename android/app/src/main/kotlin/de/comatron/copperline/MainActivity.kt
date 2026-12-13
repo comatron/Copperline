@@ -69,6 +69,20 @@ class MainActivity : ComponentActivity() {
 
     private val systemDir get() = File(filesDir, "system").apply { mkdirs() }
     private val disksDir get() = File(filesDir, "disks").apply { mkdirs() }
+    /** The core's options; adds the bundled A500 floppy sounds when switched on (A500 only). */
+    private fun machineOptions(): String {
+        val out = ArrayList<String>()
+        Settings.options(prefs).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        if (setting("model") == "A500" && setting("fs") == "1") {
+            val dir = File(filesDir, "floppy").apply { mkdirs() }
+            for (name in assets.list("floppy/A500").orEmpty()) {
+                val f = File(dir, name)
+                if (!f.isFile) assets.open("floppy/A500/$name").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            }
+            out.add("fs=${File(dir, "A500").absolutePath}")
+        }
+        return out.joinToString(";")
+    }
     private val saveDir get() = File(filesDir, "saves").apply { mkdirs() }
 
     private val pickRom = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -288,7 +302,7 @@ class MainActivity : ComponentActivity() {
     private fun start() {
         pointer.gain = setting("speed").toFloat()
         Native.stop()
-        val error = Native.start(setting("model"), setting("video"), disk, Settings.options(prefs))
+        val error = Native.start(setting("model"), setting("video"), disk, machineOptions())
         if (error != null) {
             running = false
             toast(error)

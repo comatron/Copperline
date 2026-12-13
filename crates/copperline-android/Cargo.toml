@@ -21,3 +21,6 @@ log = "0.4"
 [target.'cfg(target_os = "android")'.dependencies]
 ndk = { version = "0.9", features = ["audio", "api-level-26"] }
 android_logger = "0.14"
+wgpu = "30"
+raw-window-handle = "0.6"
+pollster = "0.4"

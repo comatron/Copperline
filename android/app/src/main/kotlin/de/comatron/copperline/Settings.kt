@@ -42,6 +42,8 @@ object Settings {
             "auto",
         ),
         Setting("wp", "Disketten schreibgeschützt", listOf("0" to "Aus", "1" to "An"), "0"),
+        Setting("crt", "CRT-Shader (Lottes)", listOf("0" to "Aus", "1" to "An"), "1"),
+        Setting("fs", "Floppy-Geräusche (nur A500)", listOf("0" to "Aus", "1" to "An"), "1"),
     )
     val input = listOf(
         Setting(
@@ -62,6 +64,7 @@ object Settings {
             val v = get(prefs, s)
             if (v != "auto" && !(key == "wp" && v == "0")) out.add("$key=$v")
         }
+        if (get(prefs, machine.first { it.key == "crt" }) == "0") out.add("crt=0")
         return out.joinToString(";")
     }
 }
