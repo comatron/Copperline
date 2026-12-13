@@ -140,7 +140,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Native.init(systemDir.absolutePath, saveDir.absolutePath)
-        touchOn = setting("touchpad") == "1"
+        touchOn = setting("touchpad") == "1" && !controllerConnected()
         pointer.gain = setting("speed").toFloat()
 
         surface = SurfaceView(this)
@@ -196,6 +196,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContentView(root)
+        // A controller that shows up (or is there already) takes over from the touch controls.
+        val inputs = getSystemService(android.hardware.input.InputManager::class.java)
+        inputs.registerInputDeviceListener(object : android.hardware.input.InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(id: Int) {
+                if (controllerConnected()) { touchOn = false; applyVisibility() }
+            }
+            override fun onInputDeviceRemoved(id: Int) {
+                if (!controllerConnected()) { touchOn = setting("touchpad") == "1"; applyVisibility() }
+            }
+            override fun onInputDeviceChanged(id: Int) {}
+        }, null)
         hideBars()
         // The machine starts at once, with the last disk; the settings are
         // there for everything else.

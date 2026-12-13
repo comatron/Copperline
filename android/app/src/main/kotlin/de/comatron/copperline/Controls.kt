@@ -7,6 +7,7 @@ import android.view.MotionEvent
 /** Turns Android key and stick events into the joypad mask and keyboard codes of the core. */
 class Controls {
     private var pad = 0
+    private val held = HashSet<Int>()
     private var stick = 0
     private var hat = 0
     private var touch = 0
@@ -26,8 +27,7 @@ class Controls {
         KeyEvent.KEYCODE_DPAD_RIGHT -> 1 shl 7
         KeyEvent.KEYCODE_BUTTON_A -> 1 shl 0 // the main fire button
         KeyEvent.KEYCODE_BUTTON_B -> 1 shl 8 // second button
-        KeyEvent.KEYCODE_BUTTON_X -> 1 shl 1
-        KeyEvent.KEYCODE_BUTTON_Y -> 1 shl 9
+        KeyEvent.KEYCODE_BUTTON_X -> 1 shl 8 // also the second button; Y stays free
         KeyEvent.KEYCODE_BUTTON_L1 -> 1 shl 10
         KeyEvent.KEYCODE_BUTTON_R1 -> 1 shl 11
         KeyEvent.KEYCODE_BUTTON_SELECT -> 1 shl 2
@@ -45,7 +45,8 @@ class Controls {
         if (e.repeatCount > 0) return true
         val b = bit(e.keyCode)
         if (b != 0 && isPad(e)) {
-            pad = if (down) pad or b else pad and b.inv()
+            if (down) held.add(e.keyCode) else held.remove(e.keyCode)
+            pad = held.fold(0) { m, k -> m or bit(k) }
             push()
             return true
         }
@@ -75,7 +76,7 @@ class Controls {
     }
 
     fun release() {
-        pad = 0; stick = 0; hat = 0; touch = 0
+        held.clear(); pad = 0; stick = 0; hat = 0; touch = 0
         push()
     }
 
@@ -99,4 +100,11 @@ class Controls {
         KeyEvent.KEYCODE_ALT_LEFT -> 308
         else -> 0
     }
+}
+
+/** True when a game controller (Bluetooth, USB or built into a handheld) is connected. */
+fun controllerConnected(): Boolean = InputDevice.getDeviceIds().any { id ->
+    val d = InputDevice.getDevice(id) ?: return@any false
+    !d.isVirtual && (d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+        d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK)
 }
