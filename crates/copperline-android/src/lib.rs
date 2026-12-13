@@ -200,3 +200,15 @@ pub extern "system" fn Java_de_comatron_copperline_Native_idle(
     let error = runner::idle(image.into(), &options).err();
     reply(&mut env, error.map(|e| format!("{e:#}")))
 }
+
+/// `Native.setLook(options)`: change the artwork and the CRT shader while
+/// the machine runs.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_setLook(
+    mut env: JNIEnv,
+    _class: JClass,
+    options: JString,
+) {
+    let options = text(&mut env, &options).unwrap_or_default();
+    runner::video_options(&options);
+}

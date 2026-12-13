@@ -113,7 +113,7 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
 }
 
 /// The options that only concern the picture: the artwork and the CRT shader.
-fn video_options(options: &str) {
+pub fn video_options(options: &str) {
     let (mut scene, mut backdrop) = (None, None);
     crate::video::set_crt(true);
     for pair in options.split(';').filter(|p| !p.is_empty()) {

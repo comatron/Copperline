@@ -37,35 +37,79 @@ class Pointer {
         Native.mouseMove((dx * gain).toInt(), (dy * gain).toInt())
     }
 
-    /** The touch screen as a trackpad. */
+    private var primaryId = -1
+    private var lastMoveAt = 0L
+    private var extraDownAt = 0L
+    private var extraMax = 0
+    private var extraFired = false
+    private var extraStartX = 0f
+    private var extraStartY = 0f
+    private var extraMoved = false
+
+    private fun fire(button: Int) {
+        Native.mouseButton(button, true)
+        handler.postDelayed({ Native.mouseButton(button, false) }, 60)
+    }
+
+    /**
+     * The touch screen as a trackpad. While one finger steers the mouse, a tap of a second
+     * finger is the left button and a tap of two more the right one.
+     */
     fun touch(e: MotionEvent): Boolean {
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                primaryId = e.getPointerId(0)
                 lastX = e.x; lastY = e.y; startX = e.x; startY = e.y
                 downAt = e.eventTime; moved = false; holding = false; maxPointers = 1
+                extraMax = 0; extraFired = false
                 handler.postDelayed(holdLeft, 450)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 maxPointers = maxOf(maxPointers, e.pointerCount)
                 handler.removeCallbacks(holdLeft)
-                lastX = e.x; lastY = e.y
+                if (e.pointerCount == 2) {
+                    extraDownAt = e.eventTime; extraMax = 1; extraFired = false; extraMoved = false
+                    extraStartX = e.getX(e.actionIndex); extraStartY = e.getY(e.actionIndex)
+                } else {
+                    extraMax = maxOf(extraMax, e.pointerCount - 1)
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val up = e.getPointerId(e.actionIndex)
+                if (up == primaryId) {
+                    // The steering finger lifted: another one takes over, without a jump.
+                    val next = (0 until e.pointerCount).firstOrNull { it != e.actionIndex }
+                    if (next != null) {
+                        primaryId = e.getPointerId(next)
+                        lastX = e.getX(next); lastY = e.getY(next)
+                    }
+                } else if (!extraFired && e.eventTime - extraDownAt < 300 &&
+                    abs(e.getX(e.actionIndex) - extraStartX) + abs(e.getY(e.actionIndex) - extraStartY) < 40f &&
+                    e.eventTime - lastMoveAt < 1500 && moved
+                ) {
+                    extraFired = true
+                    fire(if (extraMax >= 2) 1 else 0)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(e.x - startX) + abs(e.y - startY) > 14f) moved = true
+                val i = e.findPointerIndex(primaryId).takeIf { it >= 0 } ?: 0
+                val x = e.getX(i)
+                val y = e.getY(i)
+                if (abs(x - startX) + abs(y - startY) > 14f) moved = true
                 if (moved && !holding) handler.removeCallbacks(holdLeft)
-                move(e.x - lastX, e.y - lastY, gain)
-                lastX = e.x; lastY = e.y
+                if (x != lastX || y != lastY) lastMoveAt = e.eventTime
+                move(x - lastX, y - lastY, gain)
+                lastX = x; lastY = y
             }
             MotionEvent.ACTION_UP -> {
                 handler.removeCallbacks(holdLeft)
                 if (holding) {
                     Native.mouseButton(0, false)
-                } else if (!moved && e.eventTime - downAt < 300) {
-                    val button = if (maxPointers >= 2) 1 else 0
-                    Native.mouseButton(button, true)
-                    handler.postDelayed({ Native.mouseButton(button, false) }, 60)
+                } else if (!moved && !extraFired && e.eventTime - downAt < 300) {
+                    fire(if (maxPointers >= 2) 1 else 0)
                 }
+                extraFired = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(holdLeft)

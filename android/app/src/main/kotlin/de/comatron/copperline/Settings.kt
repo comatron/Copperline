@@ -41,14 +41,17 @@ object Settings {
             ),
             "auto",
         ),
-        Setting("wp", "Disketten schreibgeschützt", listOf("0" to "Aus", "1" to "An"), "0"),
+        Setting("wp", "Disketten schreibgeschützt", listOf("0" to "Aus", "1" to "An"), "1"),
+        Setting("fs", "Floppy-Geräusche (nur A500)", listOf("0" to "Aus", "1" to "An"), "1"),
+    )
+    /** Shown and applied at once, without restarting the machine. */
+    val look = listOf(
         Setting(
             "scene", "Umgebung",
             listOf("c1084" to "Monitor Commodore 1084 (Cabin)", "cdtv" to "Commodore CDTV (Vollbild)", "none" to "Keine"),
             "c1084",
         ),
         Setting("crt", "CRT-Shader (Lottes)", listOf("0" to "Aus", "1" to "An"), "1"),
-        Setting("fs", "Floppy-Geräusche (nur A500)", listOf("0" to "Aus", "1" to "An"), "1"),
     )
     val input = listOf(
         Setting(
@@ -56,7 +59,7 @@ object Settings {
             listOf("0.25" to "Langsam", "0.4" to "Normal", "0.6" to "Schnell", "0.9" to "Sehr schnell"),
             "0.4",
         ),
-        Setting("touchpad", "Touch-Steuerung beim Start", listOf("0" to "Aus", "1" to "An"), "0"),
+        Setting("touchpad", "Touch-Steuerung beim Start", listOf("0" to "Aus", "1" to "An"), "1"),
     )
 
     fun get(prefs: SharedPreferences, s: Setting): String = prefs.getString(s.key, s.default) ?: s.default
@@ -69,7 +72,7 @@ object Settings {
             val v = get(prefs, s)
             if (v != "auto" && !(key == "wp" && v == "0")) out.add("$key=$v")
         }
-        if (get(prefs, machine.first { it.key == "crt" }) == "0") out.add("crt=0")
+        if (get(prefs, look.first { it.key == "crt" }) == "0") out.add("crt=0")
         return out.joinToString(";")
     }
 }
@@ -82,6 +85,7 @@ class SettingsView(
     private val onDisk: () -> Unit,
     private val onRom: () -> Unit,
     private val onClose: () -> Unit,
+    private val onLook: () -> Unit,
 ) : ScrollView(context) {
     private val list = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -94,11 +98,13 @@ class SettingsView(
         setBackgroundColor(Color.rgb(18, 18, 20))
         isFillViewport = true
         addView(list)
-        title("Laufwerk")
-        list.addView(button("Disk wählen (ADF, IPF, HDF …)") { onDisk() })
+        title("Kickstart und Laufwerk")
+        list.addView(button("1. Kickstart-ROM wählen (nötig)") { onRom() })
+        list.addView(button("2. Disk wählen (ADF)") { onDisk() })
+        title("Bild")
+        Settings.look.forEach { row(it, live = true) }
         title("Maschine")
         Settings.machine.forEach { row(it) }
-        list.addView(button("Kickstart-ROM wählen …") { onRom() })
         title("Eingabe")
         Settings.input.forEach { row(it) }
         list.addView(button("Maschine neu starten (Änderungen übernehmen)") { onApply() })
@@ -122,7 +128,7 @@ class SettingsView(
         setOnClickListener { click() }
     }
 
-    private fun row(s: Setting) {
+    private fun row(s: Setting, live: Boolean = false) {
         val value = TextView(context).apply { setTextColor(Color.LTGRAY); textSize = 14f }
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -137,6 +143,7 @@ class SettingsView(
                 AlertDialog.Builder(context).setTitle(s.title).setItems(labels) { _, i ->
                     prefs.edit().putString(s.key, s.values[i].first).apply()
                     refresh()
+                    if (live) onLook()
                 }.show()
             }
         }

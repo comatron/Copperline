@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     private var lastH = 0
 
     private fun setting(key: String): String {
-        val all = Settings.machine + Settings.input
+        val all = Settings.machine + Settings.look + Settings.input
         return Settings.get(prefs, all.first { it.key == key })
     }
 
@@ -120,7 +120,12 @@ class MainActivity : ComponentActivity() {
     }
     private val pickDisk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
-            val target = File(disksDir, displayName(it) ?: "disk.adf")
+            val picked = displayName(it) ?: "disk.adf"
+            if (picked.endsWith(".ipf", ignoreCase = true)) {
+                toast("IPF wird auf Android noch nicht unterstützt. Bitte eine ADF-Datei wählen.")
+                return@let
+            }
+            val target = File(disksDir, picked)
             copyTo(it, target)
             disk = target.absolutePath
             if (running) {
@@ -173,6 +178,7 @@ class MainActivity : ComponentActivity() {
         settingsView = SettingsView(
             this, prefs, { applySettings() },
             { pickDisk.launch(arrayOf("*/*")) }, { pickRom.launch(arrayOf("*/*")) }, { closeSettings() },
+            { applyLook() },
         )
         settingsView.visibility = View.GONE
 
@@ -253,12 +259,28 @@ class MainActivity : ComponentActivity() {
         } else {
             minOf(((w - h * 4 / 3) / 2 - 2 * margin), (h * 0.34f).toInt()).coerceAtLeast(dp(120))
         }
+        // Portrait: the controls sit halfway between the picture and where they used to be.
+        val lift = if (portrait) {
+            val oldTop = h - margin - pad
+            val newTop = (picY + picH + oldTop) / 2
+            maxOf(0, (oldTop - newTop).toInt())
+        } else {
+            0
+        }
         dpad.layoutParams = FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(margin, margin, margin, margin)
+            setMargins(margin, margin, margin, margin + lift)
         }
-        fire.layoutParams = FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(margin, margin, margin, margin)
+        fire.stacked = !portrait
+        fire.layoutParams = if (portrait) {
+            FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(margin, margin, margin, margin + lift)
+            }
+        } else {
+            FrameLayout.LayoutParams((pad * 0.62f).toInt(), (pad * 1.4f).toInt(), Gravity.CENTER_VERTICAL or Gravity.END).apply {
+                setMargins(margin, margin, margin, margin)
+            }
         }
+        fire.invalidate()
         overflow.layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
             setMargins(dp(8), maxOf(dp(8), top - dp(4)), dp(8), dp(8))
         }
@@ -338,6 +360,13 @@ class MainActivity : ComponentActivity() {
             grabMouse()
         }
         applyVisibility()
+    }
+
+    /** The artwork and the CRT shader change on the spot, the machine keeps running. */
+    private fun applyLook() {
+        val look = machineOptions().split(";").filter { it.startsWith("scene=") || it.startsWith("bd=") || it.startsWith("crt=") }
+        Native.setLook(look.joinToString(";"))
+        if (lastW > 0) relayout(lastW, lastH)
     }
 
     private fun applySettings() {

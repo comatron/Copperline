@@ -35,6 +35,8 @@ struct SceneLayer {
     w: u32,
     h: u32,
     hole: (u32, u32, u32, u32),
+    /// A whole-window theme (no backdrop): it is also drawn zoomed to cover the surface.
+    theme: bool,
     backdrop: Option<BackdropLayer>,
 }
 
@@ -404,6 +406,16 @@ impl Renderer {
                 pass.set_viewport(0.0, 0.0, fw, fh, 0.0, 1.0);
                 pass.draw(0..3, 0..1);
             }
+            if let Some(sc) = self.scene.as_ref().filter(|sc| sc.theme) {
+                // A screen wider than the artwork: the same picture again, zoomed in
+                // until it covers everything, behind the real one.
+                let k = (fw / sc.w as f32).max(fh / sc.h as f32);
+                let (cw, ch) = (sc.w as f32 * k, sc.h as f32 * k);
+                pass.set_pipeline(&sc.pipeline);
+                pass.set_bind_group(0, &sc.bind, &[]);
+                pass.set_viewport((fw - cw) / 2.0, (fh - ch) / 2.0, cw, ch, 0.0, 1.0);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &frame.bind, &[]);
             pass.set_viewport(ox, oy, tw, th, 0.0, 1.0);
@@ -540,6 +552,7 @@ impl SceneLayer {
             w: scene.w,
             h: scene.h,
             hole: scene.hole,
+            theme: !scene.device,
             backdrop,
         })
     }
