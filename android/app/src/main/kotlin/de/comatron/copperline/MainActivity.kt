@@ -228,7 +228,14 @@ class MainActivity : ComponentActivity() {
         val picW = (if (portrait) w else h * 4 / 3) * scaled
         val picH = picW * 3 / 4
         val picX = (w - picW) / 2
-        val picY = (h - picH) / 2 // vertically centred on the screen, in both orientations
+        // Centred on the screen; in portrait with the keyboard up it moves into the free
+        // space above the keyboard.
+        val picY = if (portrait && keyboardOn) {
+            val free = h - minOf(h - top - pictureH, (w * 0.62f).toInt()) - top
+            top + maxOf(0f, (free - picH) / 2)
+        } else {
+            (h - picH) / 2
+        }
         Native.setPicture(picX, picY, picW, picH)
         val below = h - top - pictureH
         if (portrait) {
@@ -297,7 +304,7 @@ class MainActivity : ComponentActivity() {
         overflowItems = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            addView(circle("⌨") { keyboardOn = !keyboardOn; applyVisibility(); fold() })
+            addView(circle("⌨") { keyboardOn = !keyboardOn; if (lastW > 0) relayout(lastW, lastH) else applyVisibility(); fold() })
             addView(circle("💾") { fold(); pickDisk.launch(arrayOf("*/*")) })
             addView(circle("🎮") { touchOn = !touchOn; applyVisibility(); fold() })
             addView(circle("⚙") { fold(); openSettings() })
