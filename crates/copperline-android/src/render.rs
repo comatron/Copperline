@@ -10,6 +10,41 @@ use raw_window_handle::{
     AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use std::borrow::Cow;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+const SCENE_WGSL: &str = include_str!("../../../src/video/window/shaders/scene.wgsl");
+
+/// Which artwork goes around the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneSpec {
+    /// The PNG: a monitor or a whole-window bezel.
+    pub image: PathBuf,
+    /// A backdrop shader (`.wgsl`, picture named by its first lines) shown
+    /// behind a monitor.
+    pub backdrop: Option<PathBuf>,
+}
+
+/// The artwork on the GPU: the image over the picture, and the backdrop
+/// behind it.
+struct SceneLayer {
+    pipeline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    _texture: wgpu::Texture,
+    w: u32,
+    h: u32,
+    hole: (u32, u32, u32, u32),
+    backdrop: Option<BackdropLayer>,
+}
+
+struct BackdropLayer {
+    pipeline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    uniforms: wgpu::Buffer,
+    start: Instant,
+    _image: wgpu::Texture,
+}
 
 const LOTTES_WGSL: &str = include_str!("../../../assets/shaders/crt-lottes.wgsl");
 const UNIFORM_BYTES: u64 = 64;
@@ -34,11 +69,12 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     frame: Option<Frame>,
+    scene: Option<SceneLayer>,
     window: NativeWindow,
 }
 
 impl Renderer {
-    pub fn new(window: NativeWindow) -> Result<Self> {
+    pub fn new(window: NativeWindow, spec: Option<&SceneSpec>) -> Result<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN | wgpu::Backends::GL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -65,6 +101,7 @@ impl Renderer {
                 ..wgpu::DeviceDescriptor::default()
             }))?;
 
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| log::error!("GPU: {e}")));
         let (w, h) = (window.width().max(1) as u32, window.height().max(1) as u32);
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
@@ -161,7 +198,17 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let scene = spec.and_then(
+            |spec| match SceneLayer::new(&device, &queue, &config, spec) {
+                Ok(layer) => Some(layer),
+                Err(e) => {
+                    log::error!("scene unavailable: {e:#}");
+                    None
+                }
+            },
+        );
         Ok(Self {
+            scene,
             surface,
             device,
             queue,
@@ -222,7 +269,14 @@ impl Renderer {
 
     /// Draw one frame (`w` x `h`, 0x00RRGGBB per pixel). `strength` is the
     /// CRT effect, 0 (the plain picture) to 1.
-    pub fn draw(&mut self, pixels: &[u32], w: usize, h: usize, strength: f32) {
+    pub fn draw(
+        &mut self,
+        pixels: &[u32],
+        w: usize,
+        h: usize,
+        strength: f32,
+        picture: Option<(f32, f32, f32, f32)>,
+    ) {
         if w == 0 || h == 0 || pixels.len() < w * h {
             return;
         }
@@ -260,14 +314,34 @@ impl Renderer {
             },
         );
 
-        // The picture at 4:3, centred.
+        // Where the picture goes: the app's rect, else 4:3 centred. With a
+        // scene the artwork is scaled so its screen lands on that rect.
         let (fw, fh) = (sw as f32, sh as f32);
-        let (tw, th) = if fw * 3.0 >= fh * 4.0 {
-            (fh * 4.0 / 3.0, fh)
-        } else {
-            (fw, fw * 3.0 / 4.0)
+        let (px, py, pw, ph) = picture
+            .filter(|r| r.2 > 1.0 && r.3 > 1.0)
+            .unwrap_or_else(|| {
+                let (tw, th) = if fw * 3.0 >= fh * 4.0 {
+                    (fh * 4.0 / 3.0, fh)
+                } else {
+                    (fw, fw * 3.0 / 4.0)
+                };
+                ((fw - tw) / 2.0, (fh - th) / 2.0, tw, th)
+            });
+        let (ox, oy, tw, th, art) = match &self.scene {
+            Some(sc) => {
+                let scale = pw / sc.hole.2 as f32;
+                let fit_x = px - sc.hole.0 as f32 * scale;
+                let fit_y = py + (ph - sc.hole.3 as f32 * scale) / 2.0 - sc.hole.1 as f32 * scale;
+                (
+                    fit_x + sc.hole.0 as f32 * scale,
+                    fit_y + sc.hole.1 as f32 * scale,
+                    sc.hole.2 as f32 * scale,
+                    sc.hole.3 as f32 * scale,
+                    Some((fit_x, fit_y, sc.w as f32 * scale, sc.h as f32 * scale)),
+                )
+            }
+            None => (px, py, pw, ph, None),
         };
-        let (ox, oy) = ((fw - tw) / 2.0, (fh - th) / 2.0);
         // Two woven rows per beam line.
         let lines = (h as f32 / 2.0).max(1.0);
         let uniforms: [f32; 16] = [
@@ -281,6 +355,14 @@ impl Renderer {
             chunk.copy_from_slice(&v.to_ne_bytes());
         }
         self.queue.write_buffer(&self.uniforms, 0, &raw);
+        if let Some(bd) = self.scene.as_ref().and_then(|sc| sc.backdrop.as_ref()) {
+            let t: [f32; 4] = [bd.start.elapsed().as_secs_f32(), fw / fh, fw, fh];
+            let mut raw = [0u8; 16];
+            for (chunk, v) in raw.chunks_exact_mut(4).zip(t) {
+                chunk.copy_from_slice(&v.to_ne_bytes());
+            }
+            self.queue.write_buffer(&bd.uniforms, 0, &raw);
+        }
 
         let target = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t)
@@ -316,12 +398,344 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let Some(bd) = self.scene.as_ref().and_then(|sc| sc.backdrop.as_ref()) {
+                pass.set_pipeline(&bd.pipeline);
+                pass.set_bind_group(0, &bd.bind, &[]);
+                pass.set_viewport(0.0, 0.0, fw, fh, 0.0, 1.0);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &frame.bind, &[]);
             pass.set_viewport(ox, oy, tw, th, 0.0, 1.0);
             pass.draw(0..3, 0..1);
+            if let (Some(sc), Some((ax, ay, aw, ah))) = (&self.scene, art) {
+                pass.set_pipeline(&sc.pipeline);
+                pass.set_bind_group(0, &sc.bind, &[]);
+                pass.set_viewport(ax, ay, aw, ah, 0.0, 1.0);
+                pass.draw(0..3, 0..1);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
         self.queue.present(target);
     }
+}
+
+impl SceneLayer {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        config: &wgpu::SurfaceConfiguration,
+        spec: &SceneSpec,
+    ) -> Result<Self> {
+        let scene = crate::scene::load(&spec.image).map_err(|e| anyhow!(e))?;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("scene_texture"),
+            size: wgpu::Extent3d {
+                width: scene.w,
+                height: scene.h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: scene.mips.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, mip) in scene.mips.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: level as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &mip.px,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(mip.w * 4),
+                    rows_per_image: Some(mip.h),
+                },
+                wgpu::Extent3d {
+                    width: mip.w,
+                    height: mip.h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("scene_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scene_bind"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(SCENE_WGSL)),
+        });
+        let pipeline = fullscreen_pipeline(
+            device,
+            &module,
+            &layout,
+            config.format,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+            "scene",
+        );
+        let backdrop = if scene.device {
+            spec.backdrop.as_deref().and_then(|path| {
+                match BackdropLayer::new(device, queue, config, path) {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        log::error!("backdrop unavailable: {e:#}");
+                        None
+                    }
+                }
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            pipeline,
+            bind,
+            _texture: texture,
+            w: scene.w,
+            h: scene.h,
+            hole: scene.hole,
+            backdrop,
+        })
+    }
+}
+
+impl BackdropLayer {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        config: &wgpu::SurfaceConfiguration,
+        path: &std::path::Path,
+    ) -> Result<Self> {
+        let src = std::fs::read_to_string(path)?;
+        let name = src
+            .lines()
+            .take(40)
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("//")?
+                    .trim_start()
+                    .strip_prefix("backdrop-image:")
+                    .map(|n| n.trim().to_string())
+            })
+            .ok_or_else(|| anyhow!("the backdrop names no picture"))?;
+        let img_path = path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new(""))
+            .join(name);
+        let mut rgba = image::open(&img_path)?.to_rgba8();
+        let limit = device.limits().max_texture_dimension_2d;
+        let (iw, ih) = rgba.dimensions();
+        if iw > limit || ih > limit {
+            let k = (limit as f32 / iw.max(ih) as f32).min(1.0);
+            rgba = image::imageops::resize(
+                &rgba,
+                ((iw as f32 * k) as u32).max(1),
+                ((ih as f32 * k) as u32).max(1),
+                image::imageops::FilterType::Triangle,
+            );
+        }
+        let (iw, ih) = rgba.dimensions();
+        let image = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("backdrop_image"),
+            size: wgpu::Extent3d {
+                width: iw,
+                height: ih,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &image,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba.as_raw(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(iw * 4),
+                rows_per_image: Some(ih),
+            },
+            wgpu::Extent3d {
+                width: iw,
+                height: ih,
+                depth_or_array_layers: 1,
+            },
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("backdrop_uniforms"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("backdrop_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let view = image.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("backdrop_bind"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniforms.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("backdrop"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(src)),
+        });
+        let pipeline = fullscreen_pipeline(
+            device,
+            &module,
+            &layout,
+            config.format,
+            Some(wgpu::BlendState::REPLACE),
+            "backdrop",
+        );
+        Ok(Self {
+            pipeline,
+            bind,
+            uniforms,
+            start: Instant::now(),
+            _image: image,
+        })
+    }
+}
+
+fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }

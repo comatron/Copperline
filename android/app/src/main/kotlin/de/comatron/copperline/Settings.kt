@@ -42,6 +42,11 @@ object Settings {
             "auto",
         ),
         Setting("wp", "Disketten schreibgeschützt", listOf("0" to "Aus", "1" to "An"), "0"),
+        Setting(
+            "scene", "Umgebung",
+            listOf("c1084" to "Monitor Commodore 1084 (Cabin)", "cdtv" to "Commodore CDTV (Vollbild)", "none" to "Keine"),
+            "c1084",
+        ),
         Setting("crt", "CRT-Shader (Lottes)", listOf("0" to "Aus", "1" to "An"), "1"),
         Setting("fs", "Floppy-Geräusche (nur A500)", listOf("0" to "Aus", "1" to "An"), "1"),
     )

@@ -13,6 +13,7 @@
 mod audio;
 mod render;
 mod runner;
+mod scene;
 mod video;
 
 use jni::objects::{JClass, JObject, JString};
@@ -169,4 +170,18 @@ pub extern "system" fn Java_de_comatron_copperline_Native_insertDisk(
         None => None,
     };
     reply(&mut env, error.map(|e| format!("{e:#}")))
+}
+
+/// `Native.setPicture(x, y, w, h)`: where the picture goes on the surface,
+/// in pixels.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_setPicture(
+    _env: JNIEnv,
+    _class: JClass,
+    x: jni::sys::jfloat,
+    y: jni::sys::jfloat,
+    w: jni::sys::jfloat,
+    h: jni::sys::jfloat,
+) {
+    video::set_picture(x, y, w, h);
 }

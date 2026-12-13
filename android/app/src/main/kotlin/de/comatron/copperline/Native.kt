@@ -12,6 +12,7 @@ object Native {
     external fun start(model: String, video: String, content: String?, options: String): String?
 
     /** Change the disk in DF0 while running. Null on success. */
+    external fun setPicture(x: Float, y: Float, w: Float, h: Float)
     external fun insertDisk(path: String): String?
     external fun stop()
     external fun pause(paused: Boolean)

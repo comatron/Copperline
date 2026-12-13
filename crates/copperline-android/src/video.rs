@@ -4,7 +4,7 @@
 //! can be had, the pixel buffer is fitted at 4:3 and written straight into
 //! the window's buffer.
 
-use crate::render::Renderer;
+use crate::render::{Renderer, SceneSpec};
 use jni::objects::JObject;
 use jni::JNIEnv;
 use ndk::hardware_buffer_format::HardwareBufferFormat;
@@ -24,11 +24,34 @@ static PRESENTER: Mutex<Presenter> = Mutex::new(Presenter {
     renderer: None,
     software: false,
 });
+/// The artwork around the picture, if any.
+static SCENE: Mutex<Option<SceneSpec>> = Mutex::new(None);
+/// Where the app wants the picture: x, y, width, height in surface pixels.
+static PICTURE: Mutex<Option<(f32, f32, f32, f32)>> = Mutex::new(None);
 /// CRT strength in percent (0 = plain picture).
 static CRT: AtomicU32 = AtomicU32::new(100);
 
 pub fn set_crt(on: bool) {
     CRT.store(if on { 100 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn set_picture(x: f32, y: f32, w: f32, h: f32) {
+    *PICTURE.lock().unwrap() = Some((x, y, w, h));
+}
+
+/// Choose the artwork; takes effect from the next frame.
+pub fn set_scene(spec: Option<SceneSpec>) {
+    let changed = {
+        let mut scene = SCENE.lock().unwrap();
+        let changed = *scene != spec;
+        *scene = spec;
+        changed
+    };
+    if changed {
+        let mut p = PRESENTER.lock().unwrap();
+        p.renderer = None;
+        p.software = false;
+    }
 }
 
 pub fn set_surface(env: &JNIEnv, surface: &JObject) {
@@ -101,7 +124,8 @@ pub fn present(pixels: &[u32], width: usize, height: usize) {
         return;
     };
     if p.renderer.is_none() && !p.software {
-        match Renderer::new(window.clone()) {
+        let spec = SCENE.lock().unwrap().clone();
+        match Renderer::new(window.clone(), spec.as_ref()) {
             Ok(r) => p.renderer = Some(r),
             Err(e) => {
                 log::error!("GPU picture unavailable, drawing in software: {e:#}");
@@ -113,7 +137,8 @@ pub fn present(pixels: &[u32], width: usize, height: usize) {
     }
     let strength = CRT.load(Ordering::Relaxed) as f32 / 100.0;
     if let Some(r) = p.renderer.as_mut() {
-        r.draw(pixels, width, height, strength);
+        let picture = *PICTURE.lock().unwrap();
+        r.draw(pixels, width, height, strength, picture);
     } else {
         blit(&window, pixels, width, height);
     }

@@ -73,6 +73,16 @@ class MainActivity : ComponentActivity() {
     private fun machineOptions(): String {
         val out = ArrayList<String>()
         Settings.options(prefs).takeIf { it.isNotEmpty() }?.let { out.add(it) }
+        val scene = setting("scene")
+        if (scene != "none") {
+            val dir = File(filesDir, "scenes").apply { mkdirs() }
+            for (name in assets.list("scenes").orEmpty()) {
+                val f = File(dir, name)
+                if (!f.isFile) assets.open("scenes/$name").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            }
+            out.add("scene=${File(dir, "$scene.png").absolutePath}")
+            if (scene == "c1084") out.add("bd=${File(dir, "backdrop-cabin-bright.wgsl").absolutePath}")
+        }
         if (setting("model") == "A500" && setting("fs") == "1") {
             val dir = File(filesDir, "floppy").apply { mkdirs() }
             for (name in assets.list("floppy/A500").orEmpty()) {
@@ -188,7 +198,15 @@ class MainActivity : ComponentActivity() {
         portrait = h > w
         val top = if (portrait) topInset() else 0
         val pictureH = if (portrait) w * 3 / 4 else h
-        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, pictureH, Gravity.TOP).apply { topMargin = top }
+        // The surface fills the screen; the picture is a rectangle on it. With a scene the
+        // picture is a little smaller, so some of the monitor's frame stays in view.
+        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        val scaled = if (setting("scene") != "none") 0.9f else 1f
+        val picW = (if (portrait) w else h * 4 / 3) * scaled
+        val picH = picW * 3 / 4
+        val picX = (w - picW) / 2
+        val picY = if (portrait) top + (pictureH - picH) / 2 else (h - picH) / 2
+        Native.setPicture(picX, picY, picW, picH)
         val below = h - top - pictureH
         if (portrait) {
             keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, minOf(below, (w * 0.62f).toInt()), Gravity.BOTTOM)
@@ -309,6 +327,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         running = true
+        if (lastW > 0) relayout(lastW, lastH)
         Native.pause(false)
         settingsView.visibility = View.GONE
         hideBars()

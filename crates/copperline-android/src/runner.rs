@@ -91,6 +91,7 @@ pub fn insert(path: PathBuf) -> Result<()> {
 /// protected.
 fn apply_options(config: &mut copperline::config::Config, options: &str) -> Result<bool> {
     let mut protected = false;
+    let (mut scene, mut backdrop) = (None, None);
     for pair in options.split(';').filter(|p| !p.is_empty()) {
         let (key, value) = pair
             .split_once('=')
@@ -101,6 +102,8 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             "slow" => config.slow_ram_bytes = kb()?,
             "fast" => config.fast_ram_bytes = kb()?,
             "wp" => protected = value == "1",
+            "scene" if !value.is_empty() => scene = Some(PathBuf::from(value)),
+            "bd" if !value.is_empty() => backdrop = Some(PathBuf::from(value)),
             "crt" => crate::video::set_crt(value == "1"),
             "fs" if !value.is_empty() => {
                 config.audio.floppy_sounds = true;
@@ -109,6 +112,7 @@ fn apply_options(config: &mut copperline::config::Config, options: &str) -> Resu
             _ => {}
         }
     }
+    crate::video::set_scene(scene.map(|image| crate::render::SceneSpec { image, backdrop }));
     Ok(protected)
 }
 
