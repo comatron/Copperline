@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var fire: FireView
     private lateinit var overflow: LinearLayout
     private lateinit var overflowItems: LinearLayout
+    private lateinit var dotsButton: View
     private lateinit var settingsView: SettingsView
 
     private var running = false
@@ -313,7 +314,7 @@ class MainActivity : ComponentActivity() {
         fire.stacked = !portrait
         fire.layoutParams = if (portrait) {
             FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(margin, margin, margin, margin + lift)
+                setMargins(margin, margin, margin + dp(56), margin + lift)
             }
         } else {
             FrameLayout.LayoutParams((pad * 0.62f).toInt(), (pad * 1.4f).toInt(), Gravity.CENTER_VERTICAL or Gravity.END).apply {
@@ -321,8 +322,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         fire.invalidate()
-        overflow.layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-            setMargins(dp(8), maxOf(dp(8), top + dp(4)), dp(8), dp(8))
+        // Portrait: the three dots sit at the bottom right and the icons unfold upwards, clear
+        // of the picture; landscape keeps them at the top right.
+        val dots = dotsButton
+        val wantDotsLast = portrait
+        if ((overflow.getChildAt(overflow.childCount - 1) === dots) != wantDotsLast) {
+            overflow.removeView(dots)
+            overflow.addView(dots, if (wantDotsLast) overflow.childCount else 0)
+        }
+        overflow.layoutParams = FrameLayout.LayoutParams(
+            WRAP_CONTENT, WRAP_CONTENT, (if (portrait) Gravity.BOTTOM else Gravity.TOP) or Gravity.END,
+        ).apply {
+            setMargins(dp(8), dp(8), dp(8), dp(8))
         }
         applyVisibility()
     }
@@ -372,9 +383,10 @@ class MainActivity : ComponentActivity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
-            addView(circle("⋮") {
+            dotsButton = circle("⋮") {
                 overflowItems.visibility = if (overflowItems.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            })
+            }
+            addView(dotsButton)
             addView(overflowItems)
         }
     }

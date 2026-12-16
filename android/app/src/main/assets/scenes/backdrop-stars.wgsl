@@ -1,5 +1,5 @@
-// Starfield backdrop for Copperline (Android): an original shader -- many
-// tiny stars on black, drifting very gently, in three depth layers.
+// Starfield backdrop for Copperline (Android): an original shader -- tiny
+// stars on black that crawl slowly across the screen.
 //
 // Backdrop contract: binding 0 uniform { t: vec4<f32> } -- x seconds since
 // start, y width / height, zw size in pixels; fs_main returns LINEAR rgb.
@@ -25,38 +25,38 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> VOut {
     return res;
 }
 
-// Random value in [0, 1) for a whole-pixel position.
+// Random value in [0, 1) for a grid cell.
 fn hash(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2<f32>(0.1031, 0.1030));
     q = q + dot(q, q.yx + 33.33);
     return fract((q.x + q.y) * q.x);
 }
 
-// A pixel is a star when its hash passes the threshold; the brightness falls off steeply.
-fn star(cell: vec2<f32>, threshold: f32) -> f32 {
-    let v = hash(cell);
-    if (v >= threshold) {
-        return pow((v - threshold) / (1.0 - threshold), 6.0);
+// One layer of sharp round stars, at most one per cell. `cell` and `radius` are in pixels;
+// `keep` is the share of cells without a star.
+fn layer(px: vec2<f32>, cell: f32, radius: f32, keep: f32, seed: f32) -> f32 {
+    let g = px / cell;
+    let id = floor(g);
+    let h = hash(id + seed);
+    if (h < keep) {
+        return 0.0;
     }
-    return 0.0;
-}
-
-// Sampled at whole positions and blended, so a star glides instead of jumping from pixel to pixel.
-fn star_field(pos: vec2<f32>, threshold: f32) -> f32 {
-    let f = fract(pos);
-    let i = floor(pos);
-    return star(i, threshold) * (1.0 - f.x) * (1.0 - f.y)
-        + star(i + vec2<f32>(0.0, 1.0), threshold) * (1.0 - f.x) * f.y
-        + star(i + vec2<f32>(1.0, 0.0), threshold) * f.x * (1.0 - f.y)
-        + star(i + vec2<f32>(1.0, 1.0), threshold) * f.x * f.y;
+    let spot = vec2<f32>(hash(id + seed + 7.1), hash(id + seed + 13.7));
+    let margin = radius / cell + 0.02;
+    let centre = mix(vec2<f32>(margin), vec2<f32>(1.0 - margin), spot);
+    let d = length((fract(g) - centre) * cell);
+    // a hard disc with a one-pixel soft edge, no halo
+    let shade = 0.55 + 0.45 * fract(h * 17.0);
+    return clamp(radius + 0.5 - d, 0.0, 1.0) * shade;
 }
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let px = in.uv * u.t.zw;
     let t = u.t.x;
-    // A slow crawl: about 12 pixels a second sideways, 4 down.
-    let pos = px + vec2<f32>(12.0 * t, -3.6 * t);
-    let s = star_field(pos, 0.985);
+    // Three sizes, the bigger ones a little faster (they are "closer").
+    var s = layer(px + vec2<f32>(18.0, -5.0) * t, 9.0, 0.8, 0.82, 1.0);
+    s = s + layer(px + vec2<f32>(26.0, -8.0) * t, 34.0, 1.5, 0.55, 5.0);
+    s = s + layer(px + vec2<f32>(36.0, -11.0) * t, 90.0, 2.4, 0.4, 9.0);
     return vec4<f32>(vec3<f32>(pow(clamp(s, 0.0, 1.0), 2.2)), 1.0);
 }
