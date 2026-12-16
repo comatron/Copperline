@@ -51,8 +51,13 @@ object Settings {
     /** Shown and applied at once, without restarting the machine. */
     val look = listOf(
         Setting(
-            "scene", "Umgebung",
-            listOf("c1084" to "Monitor Commodore 1084 (Cabin)", "cdtv" to "Commodore CDTV (Vollbild)", "none" to "Keine"),
+            "scene", "Umgebung (Querformat)",
+            listOf(
+                "c1084" to "Monitor Commodore 1084 (Cabin)",
+                "a500" to "Amiga 500 (Vollbild)",
+                "stars" to "Sternenhimmel",
+                "none" to "Keine",
+            ),
             "c1084",
         ),
         Setting("crt", "CRT-Shader (Lottes)", listOf("0" to "Aus", "1" to "An"), "1"),

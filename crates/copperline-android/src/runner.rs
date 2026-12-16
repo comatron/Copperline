@@ -128,7 +128,14 @@ pub fn video_options(options: &str) {
             _ => {}
         }
     }
-    crate::video::set_scene(scene.map(|image| crate::render::SceneSpec { image, backdrop }));
+    crate::video::set_scene(if scene.is_none() && backdrop.is_none() {
+        None
+    } else {
+        Some(crate::render::SceneSpec {
+            image: scene,
+            backdrop,
+        })
+    });
 }
 
 /// No machine: show a picture (the "insert Kickstart" screen) in the

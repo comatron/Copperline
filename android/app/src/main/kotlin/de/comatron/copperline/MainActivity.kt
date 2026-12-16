@@ -40,8 +40,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var surface: SurfaceView
     private lateinit var touchLayer: View
-    private lateinit var keyLeft: KeyboardView
-    private lateinit var keyRight: KeyboardView
     private lateinit var keyFull: KeyboardView
     private lateinit var dpad: DpadView
     private lateinit var fire: FireView
@@ -53,7 +51,8 @@ class MainActivity : ComponentActivity() {
     private var keyboardOn = false
     private var touchOn = false
     private var portrait = false
-    private var narrow = false
+    /** The look (scene, backdrop) the renderer has now; it changes with the screen's shape. */
+    private var appliedLook = ""
     private var padMask = 0
     private var fireMask = 0
     /** No Kickstart ROM yet: the monitor shows the "insert Kickstart" screen. */
@@ -83,6 +82,42 @@ class MainActivity : ComponentActivity() {
         return dir
     }
 
+
+    private fun screenW() = if (lastW > 0) lastW else resources.displayMetrics.widthPixels
+    private fun screenH() = if (lastH > 0) lastH else resources.displayMetrics.heightPixels
+
+    /** A 4:3-ish screen (a handheld): the picture fills it, no artwork around it. */
+    private fun handheld(): Boolean {
+        val w = screenW()
+        val h = screenH()
+        return maxOf(w, h).toFloat() / minOf(w, h) < 1.5f
+    }
+
+    /** Which artwork fits the screen: none on a handheld, the stars in portrait, the choice in landscape. */
+    private fun lookKey(): String = when {
+        handheld() -> "none"
+        screenH() > screenW() -> "stars"
+        else -> setting("scene").takeIf { it in listOf("a500", "stars", "none") } ?: "c1084"
+    }
+
+    /** The artwork options for the renderer (scene=, bd=). */
+    private fun lookOptions(): List<String> {
+        val dir = scenesDir()
+        val out = ArrayList<String>()
+        when (lookKey()) {
+            "c1084" -> {
+                out.add("scene=${File(dir, "c1084.png").absolutePath}")
+                out.add("bd=${File(dir, "backdrop-cabin-bright.wgsl").absolutePath}")
+            }
+            "a500" -> File(dir, "a500.png").takeIf { it.isFile }?.let { out.add("scene=${it.absolutePath}") }
+            "stars" -> out.add("bd=${File(dir, "backdrop-stars.wgsl").absolutePath}")
+        }
+        return out
+    }
+
+    private fun lookString(): String =
+        (lookOptions() + Settings.options(prefs).split(";").filter { it.startsWith("crt=") }).joinToString(";")
+
     private fun hasKickstart(): Boolean {
         val model = setting("model").lowercase()
         return File(systemDir, "kickstart-$model.rom").isFile || File(systemDir, "kickstart.rom").isFile
@@ -91,11 +126,7 @@ class MainActivity : ComponentActivity() {
     private fun machineOptions(): String {
         val out = ArrayList<String>()
         Settings.options(prefs).takeIf { it.isNotEmpty() }?.let { out.add(it) }
-        val scene = setting("scene")
-        if (scene != "none") {
-            out.add("scene=${File(scenesDir(), "$scene.png").absolutePath}")
-            if (scene == "c1084") out.add("bd=${File(scenesDir(), "backdrop-cabin-bright.wgsl").absolutePath}")
-        }
+        out.addAll(lookOptions())
         if (setting("model") == "A500" && setting("fs") == "1") {
             val dir = File(filesDir, "floppy").apply { mkdirs() }
             for (name in assets.list("floppy/A500").orEmpty()) {
@@ -170,8 +201,6 @@ class MainActivity : ComponentActivity() {
             }
             setOnCapturedPointerListener { _, e -> pointer.captured(e) }
         }
-        keyLeft = KeyboardView(this, KeyLayout.left)
-        keyRight = KeyboardView(this, KeyLayout.right)
         keyFull = KeyboardView(this, KeyLayout.full)
         dpad = DpadView(this) { padMask = it; controls.touch(padMask or fireMask) }
         fire = FireView(this) { fireMask = it; controls.touch(padMask or fireMask) }
@@ -185,7 +214,7 @@ class MainActivity : ComponentActivity() {
 
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            for (v in listOf(surface, touchLayer, keyLeft, keyRight, keyFull, dpad, fire, overflow, settingsView)) {
+            for (v in listOf(surface, touchLayer, keyFull, dpad, fire, overflow, settingsView)) {
                 addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
             addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
@@ -222,58 +251,46 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- layout
 
-    /** Room the picture keeps clear at the top: status bar, camera hole and the rounded corners. */
-    private fun topInset(): Int {
-        val insets = root.rootWindowInsets
-        val cutout = insets?.displayCutout?.safeInsetTop ?: 0
-        @Suppress("DEPRECATION")
-        val bars = if (Build.VERSION.SDK_INT >= 30) {
-            insets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars())?.top ?: 0
-        } else {
-            insets?.systemWindowInsetTop ?: 0
-        }
-        return maxOf(cutout, bars, dp(24)) + dp(12)
-    }
-
     private fun relayout(w: Int, h: Int) {
         portrait = h > w
-        val top = if (portrait) topInset() else 0
-        val pictureH = if (portrait) w * 3 / 4 else h
-        // The surface fills the screen; the picture is a rectangle on it. With a scene the
-        // picture is a little smaller, so some of the monitor's frame stays in view.
-        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        val scaled = if (setting("scene") != "none") 0.9f else 1f
-        // A narrow landscape screen (a 4:3 handheld) has no room beside the picture: the
-        // keyboard goes along the bottom, as in portrait, and the picture shrinks above it.
-        narrow = !portrait && w < h * 1.7f
-        val keyH = if (narrow) (h * 0.46f).toInt() else 0
-        var picW = (if (portrait) w else h * 4 / 3) * scaled
-        var picH = picW * 3 / 4
-        if (narrow && keyboardOn) {
-            picH = (h - keyH) * 0.97f
-            picW = picH * 4 / 3
+        // The screen's shape decides the artwork: a rotation or a handheld changes it.
+        val look = lookString()
+        if (look != appliedLook) {
+            appliedLook = look
+            Native.setLook(look)
         }
-        val picX = (w - picW) / 2
-        // Centred on the screen; with the keyboard up it moves into the free space above it.
-        val picY = if (portrait && keyboardOn) {
-            val free = h - minOf(h - top - pictureH, (w * 0.62f).toInt()) - top
-            top + maxOf(0f, (free - picH) / 2)
-        } else if (narrow && keyboardOn) {
-            (h - keyH - picH) / 2
+        val artwork = lookKey() != "none"
+        // Portrait: the picture sits at the very top (under the camera hole, if any), as wide
+        // as the screen. Landscape: centred, a little smaller with artwork so the monitor's
+        // frame stays in view; a whole-window scene places the picture itself.
+        val top = if (portrait) (root.rootWindowInsets?.displayCutout?.safeInsetTop ?: 0) else 0
+        surface.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        val picW: Float
+        val picH: Float
+        val picX: Float
+        val picY: Float
+        if (portrait) {
+            picW = w.toFloat()
+            picH = picW * 3 / 4
+            picX = 0f
+            picY = top.toFloat()
         } else {
-            (h - picH) / 2
+            val scaled = if (artwork) 0.9f else 1f
+            picH = minOf(h.toFloat(), w * 3f / 4) * scaled
+            picW = picH * 4 / 3
+            picX = (w - picW) / 2
+            picY = (h - picH) / 2
         }
         Native.setPicture(picX, picY, picW, picH)
-        val below = h - top - pictureH
+        val below = h - top - (picW * 3 / 4).toInt()
+        // One keyboard: under the picture in portrait, over the lower part in landscape (a bit
+        // see-through, so the picture stays visible behind it).
         if (portrait) {
+            keyFull.alpha = 1f
             keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, minOf(below, (w * 0.62f).toInt()), Gravity.BOTTOM)
-        } else if (narrow) {
-            keyFull.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, keyH, Gravity.BOTTOM)
         } else {
-            val kw = (w * 0.26f).toInt()
-            val kh = (h * 0.78f).toInt()
-            keyLeft.layoutParams = FrameLayout.LayoutParams(kw, kh, Gravity.BOTTOM or Gravity.START)
-            keyRight.layoutParams = FrameLayout.LayoutParams(kw, kh, Gravity.BOTTOM or Gravity.END)
+            keyFull.alpha = 0.8f
+            keyFull.layoutParams = FrameLayout.LayoutParams((w * 0.8f).toInt(), (h * 0.5f).toInt(), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         }
         // The controls stay beside the picture in landscape, below it in portrait.
         val margin = dp(12)
@@ -282,7 +299,7 @@ class MainActivity : ComponentActivity() {
         } else {
             minOf(((w - h * 4 / 3) / 2 - 2 * margin), (h * 0.34f).toInt()).coerceAtLeast(dp(120))
         }
-        // Portrait: the controls sit halfway between the picture and where they used to be.
+        // Portrait: the controls sit halfway between the picture and the bottom edge.
         val lift = if (portrait) {
             val oldTop = h - margin - pad
             val newTop = (picY + picH + oldTop) / 2
@@ -305,21 +322,19 @@ class MainActivity : ComponentActivity() {
         }
         fire.invalidate()
         overflow.layoutParams = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
-            setMargins(dp(8), maxOf(dp(8), top - dp(4)), dp(8), dp(8))
+            setMargins(dp(8), maxOf(dp(8), top + dp(4)), dp(8), dp(8))
         }
         applyVisibility()
     }
 
     private fun applyVisibility() {
-        keyFull.visibility = if (keyboardOn && (portrait || narrow)) View.VISIBLE else View.GONE
-        keyLeft.visibility = if (keyboardOn && !portrait && !narrow) View.VISIBLE else View.GONE
-        keyRight.visibility = if (keyboardOn && !portrait && !narrow) View.VISIBLE else View.GONE
+        keyFull.visibility = if (keyboardOn) View.VISIBLE else View.GONE
         val pads = touchOn && !keyboardOn && gameActive()
         dpad.visibility = if (pads) View.VISIBLE else View.GONE
         fire.visibility = if (pads) View.VISIBLE else View.GONE
         overflow.visibility = if (gameActive() || (waitingKick && settingsView.visibility != View.VISIBLE)) View.VISIBLE else View.GONE
         if (!keyboardOn) {
-            keyLeft.releaseAll(); keyRight.releaseAll(); keyFull.releaseAll()
+            keyFull.releaseAll()
         }
     }
 
@@ -387,8 +402,8 @@ class MainActivity : ComponentActivity() {
 
     /** The artwork and the CRT shader change on the spot, the machine keeps running. */
     private fun applyLook() {
-        val look = machineOptions().split(";").filter { it.startsWith("scene=") || it.startsWith("bd=") || it.startsWith("crt=") }
-        Native.setLook(look.joinToString(";"))
+        appliedLook = lookString()
+        Native.setLook(appliedLook)
         if (lastW > 0) relayout(lastW, lastH)
     }
 
@@ -406,8 +421,8 @@ class MainActivity : ComponentActivity() {
             // No ROM: nothing to emulate. The monitor asks for the Kickstart disk.
             waitingKick = true
             running = false
-            val shown = machineOptions().split(";").filter { it.startsWith("scene=") || it.startsWith("bd=") || it.startsWith("crt=") }
-            Native.idle(File(scenesDir(), "insertkick.png").absolutePath, shown.joinToString(";"))
+            appliedLook = lookString()
+            Native.idle(File(scenesDir(), "insertkick.png").absolutePath, appliedLook)?.let { toast(it) }
             settingsView.visibility = View.GONE
             if (lastW > 0) relayout(lastW, lastH)
             hideBars()

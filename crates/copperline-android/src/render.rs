@@ -19,8 +19,8 @@ const SCENE_WGSL: &str = include_str!("../../../src/video/window/shaders/scene.w
 /// Which artwork goes around the picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneSpec {
-    /// The PNG: a monitor or a whole-window bezel.
-    pub image: PathBuf,
+    /// The PNG: a monitor or a whole-window bezel. None: backdrop only.
+    pub image: Option<PathBuf>,
     /// A backdrop shader (`.wgsl`, picture named by its first lines) shown
     /// behind a monitor.
     pub backdrop: Option<PathBuf>,
@@ -35,9 +35,8 @@ struct SceneLayer {
     w: u32,
     h: u32,
     hole: (u32, u32, u32, u32),
-    /// A whole-window theme (no backdrop): it is also drawn zoomed to cover the surface.
+    /// A whole-window theme: drawn zoomed to cover the surface, the picture in its hole.
     theme: bool,
-    backdrop: Option<BackdropLayer>,
 }
 
 struct BackdropLayer {
@@ -72,6 +71,7 @@ pub struct Renderer {
     uniforms: wgpu::Buffer,
     frame: Option<Frame>,
     scene: Option<SceneLayer>,
+    backdrop: Option<BackdropLayer>,
     window: NativeWindow,
 }
 
@@ -200,17 +200,32 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let scene = spec.and_then(
-            |spec| match SceneLayer::new(&device, &queue, &config, spec) {
+        let scene = spec.and_then(|spec| {
+            let image = spec.image.as_ref()?;
+            match SceneLayer::new(&device, &queue, &config, image) {
                 Ok(layer) => Some(layer),
                 Err(e) => {
                     log::error!("scene unavailable: {e:#}");
                     None
                 }
-            },
-        );
+            }
+        });
+        // A backdrop sits behind a monitor, or alone; a whole-window theme has none.
+        let backdrop = spec
+            .and_then(|spec| spec.backdrop.as_deref())
+            .filter(|_| !scene.as_ref().is_some_and(|sc| sc.theme))
+            .and_then(
+                |path| match BackdropLayer::new(&device, &queue, &config, path) {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        log::error!("backdrop unavailable: {e:#}");
+                        None
+                    }
+                },
+            );
         Ok(Self {
             scene,
+            backdrop,
             surface,
             device,
             queue,
@@ -330,6 +345,20 @@ impl Renderer {
                 ((fw - tw) / 2.0, (fh - th) / 2.0, tw, th)
             });
         let (ox, oy, tw, th, art) = match &self.scene {
+            // A whole-window theme covers the surface (zoomed, cropped, never
+            // repeated); the picture sits in its hole wherever that lands.
+            Some(sc) if sc.theme => {
+                let scale = (fw / sc.w as f32).max(fh / sc.h as f32);
+                let (aw, ah) = (sc.w as f32 * scale, sc.h as f32 * scale);
+                let (ax, ay) = ((fw - aw) / 2.0, (fh - ah) / 2.0);
+                (
+                    ax + sc.hole.0 as f32 * scale,
+                    ay + sc.hole.1 as f32 * scale,
+                    sc.hole.2 as f32 * scale,
+                    sc.hole.3 as f32 * scale,
+                    Some((ax, ay, aw, ah)),
+                )
+            }
             Some(sc) => {
                 let scale = pw / sc.hole.2 as f32;
                 let fit_x = px - sc.hole.0 as f32 * scale;
@@ -357,7 +386,7 @@ impl Renderer {
             chunk.copy_from_slice(&v.to_ne_bytes());
         }
         self.queue.write_buffer(&self.uniforms, 0, &raw);
-        if let Some(bd) = self.scene.as_ref().and_then(|sc| sc.backdrop.as_ref()) {
+        if let Some(bd) = self.backdrop.as_ref() {
             let t: [f32; 4] = [bd.start.elapsed().as_secs_f32(), fw / fh, fw, fh];
             let mut raw = [0u8; 16];
             for (chunk, v) in raw.chunks_exact_mut(4).zip(t) {
@@ -400,20 +429,10 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(bd) = self.scene.as_ref().and_then(|sc| sc.backdrop.as_ref()) {
+            if let Some(bd) = self.backdrop.as_ref() {
                 pass.set_pipeline(&bd.pipeline);
                 pass.set_bind_group(0, &bd.bind, &[]);
                 pass.set_viewport(0.0, 0.0, fw, fh, 0.0, 1.0);
-                pass.draw(0..3, 0..1);
-            }
-            if let Some(sc) = self.scene.as_ref().filter(|sc| sc.theme) {
-                // A screen wider than the artwork: the same picture again, zoomed in
-                // until it covers everything, behind the real one.
-                let k = (fw / sc.w as f32).max(fh / sc.h as f32);
-                let (cw, ch) = (sc.w as f32 * k, sc.h as f32 * k);
-                pass.set_pipeline(&sc.pipeline);
-                pass.set_bind_group(0, &sc.bind, &[]);
-                pass.set_viewport((fw - cw) / 2.0, (fh - ch) / 2.0, cw, ch, 0.0, 1.0);
                 pass.draw(0..3, 0..1);
             }
             pass.set_pipeline(&self.pipeline);
@@ -437,9 +456,9 @@ impl SceneLayer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         config: &wgpu::SurfaceConfiguration,
-        spec: &SceneSpec,
+        image: &std::path::Path,
     ) -> Result<Self> {
-        let scene = crate::scene::load(&spec.image).map_err(|e| anyhow!(e))?;
+        let scene = crate::scene::load(image).map_err(|e| anyhow!(e))?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("scene_texture"),
             size: wgpu::Extent3d {
@@ -532,19 +551,6 @@ impl SceneLayer {
             Some(wgpu::BlendState::ALPHA_BLENDING),
             "scene",
         );
-        let backdrop = if scene.device {
-            spec.backdrop.as_deref().and_then(|path| {
-                match BackdropLayer::new(device, queue, config, path) {
-                    Ok(b) => Some(b),
-                    Err(e) => {
-                        log::error!("backdrop unavailable: {e:#}");
-                        None
-                    }
-                }
-            })
-        } else {
-            None
-        };
         Ok(Self {
             pipeline,
             bind,
@@ -553,7 +559,6 @@ impl SceneLayer {
             h: scene.h,
             hole: scene.hole,
             theme: !scene.device,
-            backdrop,
         })
     }
 }
@@ -566,22 +571,24 @@ impl BackdropLayer {
         path: &std::path::Path,
     ) -> Result<Self> {
         let src = std::fs::read_to_string(path)?;
-        let name = src
-            .lines()
-            .take(40)
-            .find_map(|l| {
-                l.trim()
-                    .strip_prefix("//")?
-                    .trim_start()
-                    .strip_prefix("backdrop-image:")
-                    .map(|n| n.trim().to_string())
-            })
-            .ok_or_else(|| anyhow!("the backdrop names no picture"))?;
-        let img_path = path
-            .parent()
-            .unwrap_or_else(|| std::path::Path::new(""))
-            .join(name);
-        let mut rgba = image::open(&img_path)?.to_rgba8();
+        let name = src.lines().take(40).find_map(|l| {
+            l.trim()
+                .strip_prefix("//")?
+                .trim_start()
+                .strip_prefix("backdrop-image:")
+                .map(|n| n.trim().to_string())
+        });
+        let mut rgba = match name {
+            Some(name) => {
+                let img_path = path
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new(""))
+                    .join(name);
+                image::open(&img_path)?.to_rgba8()
+            }
+            // A procedural backdrop names no picture: a white texel stands in.
+            None => image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 255, 255, 255])),
+        };
         let limit = device.limits().max_texture_dimension_2d;
         let (iw, ih) = rgba.dimensions();
         if iw > limit || ih > limit {
