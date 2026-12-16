@@ -105,6 +105,8 @@ class Controls {
 /** True when a game controller (Bluetooth, USB or built into a handheld) is connected. */
 fun controllerConnected(): Boolean = InputDevice.getDeviceIds().any { id ->
     val d = InputDevice.getDevice(id) ?: return@any false
+    // A real pad has face buttons; headsets, pens and keyboards that claim a joystick do not.
     !d.isVirtual && (d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
-        d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK)
+        d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) &&
+        d.hasKeys(android.view.KeyEvent.KEYCODE_BUTTON_A)[0]
 }

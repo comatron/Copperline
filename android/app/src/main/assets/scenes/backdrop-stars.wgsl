@@ -1,5 +1,5 @@
-// Starfield backdrop for Copperline (Android): an original shader -- slow
-// stars drifting upwards in three depth layers over a blue night gradient.
+// Starfield backdrop for Copperline (Android): an original shader -- many
+// tiny stars on black, drifting very gently, in three depth layers.
 //
 // Backdrop contract: binding 0 uniform { t: vec4<f32> } -- x seconds since
 // start, y width / height, zw size in pixels; fs_main returns LINEAR rgb.
@@ -31,36 +31,30 @@ fn hash(p: vec2<f32>) -> f32 {
     return fract(q.x * q.y);
 }
 
-// One layer of stars: a grid of cells, at most one star in each.
-fn layer(p: vec2<f32>, density: f32, size: f32, t: f32, seed: f32) -> f32 {
-    let g = p * density;
+// Tiny round points, one per grid cell at most; `cell` is the cell size in pixels.
+fn layer(px: vec2<f32>, cell: f32, radius: f32, t: f32, seed: f32) -> f32 {
+    let g = px / cell;
     let id = floor(g);
-    let f = fract(g) - 0.5;
+    let f = fract(g);
     let h = hash(id + seed);
-    if (h < 0.55) {
+    if (h < 0.45) {
         return 0.0;
     }
-    let off = vec2<f32>(hash(id + seed + 7.1), hash(id + seed + 13.7)) - 0.5;
-    let d = length(f - off * 0.7);
-    let tw = 0.65 + 0.35 * sin(t * (1.0 + h * 3.0) + h * 40.0);
-    return (1.0 - smoothstep(0.0, size, d)) * tw * (0.5 + h * 0.5);
+    let pos = vec2<f32>(hash(id + seed + 7.1), hash(id + seed + 13.7)) * 0.7 + 0.15;
+    let d = length(f - pos) * cell;
+    let tw = 0.7 + 0.3 * sin(t * (0.6 + h * 1.5) + h * 50.0);
+    return (1.0 - smoothstep(0.0, radius, d)) * tw * (0.35 + h * 0.65);
 }
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    let aspect = u.t.y;
     let t = u.t.x;
-    let uv = in.uv;
-    let p = vec2<f32>((uv.x - 0.5) * aspect, uv.y - 0.5);
-
-    // night sky: deep blue at the top, a little lighter near the horizon
-    let sky = mix(vec3<f32>(0.004, 0.010, 0.040), vec3<f32>(0.020, 0.050, 0.140), pow(uv.y, 1.6));
-
-    var stars = 0.0;
-    stars = stars + layer(p * 1.0 + vec2<f32>(0.0, t * 0.012), 14.0, 0.10, t, 1.0) * 0.55;
-    stars = stars + layer(p * 1.0 + vec2<f32>(0.0, t * 0.025), 9.0, 0.14, t, 5.0) * 0.8;
-    stars = stars + layer(p * 1.0 + vec2<f32>(0.0, t * 0.045), 5.0, 0.20, t, 9.0) * 1.0;
-    let tint = mix(vec3<f32>(0.75, 0.85, 1.0), vec3<f32>(1.0, 0.95, 0.85), hash(floor(p * 5.0)));
-    let col = sky + tint * stars * 0.9;
-    return vec4<f32>(col, 1.0);
+    let px = in.uv * u.t.zw;
+    // pixel-sized stars; the layers drift upwards at different, very slow speeds
+    var s = 0.0;
+    s = s + layer(px + vec2<f32>(0.0, t * 2.0), 9.0, 1.1, t, 1.0) * 0.5;
+    s = s + layer(px + vec2<f32>(0.0, t * 4.0), 15.0, 1.4, t, 5.0) * 0.75;
+    s = s + layer(px + vec2<f32>(0.0, t * 7.0), 26.0, 1.9, t, 9.0);
+    let tint = mix(vec3<f32>(0.8, 0.88, 1.0), vec3<f32>(1.0, 0.96, 0.88), hash(floor(px / 26.0)));
+    return vec4<f32>(tint * s, 1.0);
 }

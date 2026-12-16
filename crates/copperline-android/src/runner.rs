@@ -143,9 +143,13 @@ pub fn video_options(options: &str) {
 pub fn idle(image: PathBuf, options: &str) -> Result<()> {
     stop();
     video_options(options);
-    let img = image::open(&image)
-        .map_err(|e| anyhow!("{}: {e}", image.display()))?
-        .to_rgba8();
+    // Built in: the screen must show even when no file could be unpacked.
+    let _ = image;
+    let img = image::load_from_memory(include_bytes!(
+        "../../../android/app/src/main/assets/scenes/insertkick.png"
+    ))
+    .map_err(|e| anyhow!("insert-Kickstart screen: {e}"))?
+    .to_rgba8();
     let (w, h) = (img.width() as usize, img.height() as usize);
     let pixels: Vec<u32> = img
         .pixels()
