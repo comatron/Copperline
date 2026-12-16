@@ -314,7 +314,7 @@ class MainActivity : ComponentActivity() {
         fire.stacked = !portrait
         fire.layoutParams = if (portrait) {
             FrameLayout.LayoutParams(pad, pad, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(margin, margin, margin + dp(56), margin + lift)
+                setMargins(margin, margin, margin, margin + lift)
             }
         } else {
             FrameLayout.LayoutParams((pad * 0.62f).toInt(), (pad * 1.4f).toInt(), Gravity.CENTER_VERTICAL or Gravity.END).apply {
@@ -329,6 +329,16 @@ class MainActivity : ComponentActivity() {
         if ((overflow.getChildAt(overflow.childCount - 1) === dots) != wantDotsLast) {
             overflow.removeView(dots)
             overflow.addView(dots, if (wantDotsLast) overflow.childCount else 0)
+        }
+        // Portrait: the icons unfold to the left along the bottom edge, landscape: downwards.
+        overflow.orientation = if (portrait) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        overflowItems.orientation = overflow.orientation
+        overflow.gravity = if (portrait) Gravity.CENTER_VERTICAL else Gravity.END
+        for (i in 0 until overflowItems.childCount) {
+            (overflowItems.getChildAt(i).layoutParams as LinearLayout.LayoutParams).apply {
+                topMargin = if (portrait) 0 else dp(6)
+                marginStart = if (portrait) dp(6) else 0
+            }
         }
         overflow.layoutParams = FrameLayout.LayoutParams(
             WRAP_CONTENT, WRAP_CONTENT, (if (portrait) Gravity.BOTTOM else Gravity.TOP) or Gravity.END,

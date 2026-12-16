@@ -55,8 +55,8 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let px = in.uv * u.t.zw;
     let t = u.t.x;
     // Three sizes, the bigger ones a little faster (they are "closer").
-    var s = layer(px + vec2<f32>(18.0, -5.0) * t, 9.0, 0.8, 0.82, 1.0);
-    s = s + layer(px + vec2<f32>(26.0, -8.0) * t, 34.0, 1.5, 0.55, 5.0);
-    s = s + layer(px + vec2<f32>(36.0, -11.0) * t, 90.0, 2.4, 0.4, 9.0);
+    var s = layer(px + vec2<f32>(18.0, -5.0) * t, 9.0, 0.8, 0.94, 1.0);
+    s = s + layer(px + vec2<f32>(26.0, -8.0) * t, 34.0, 1.5, 0.82, 5.0);
+    s = s + layer(px + vec2<f32>(36.0, -11.0) * t, 90.0, 2.4, 0.72, 9.0);
     return vec4<f32>(vec3<f32>(pow(clamp(s, 0.0, 1.0), 2.2)), 1.0);
 }
