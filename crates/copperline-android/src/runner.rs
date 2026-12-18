@@ -33,6 +33,10 @@ enum Command {
 }
 
 pub fn set_dirs(system: PathBuf, save: PathBuf) {
+    // Netplay stages the host's machine in a temporary directory; Android has no /tmp.
+    let tmp = save.join("tmp");
+    let _ = std::fs::create_dir_all(&tmp);
+    std::env::set_var("TMPDIR", &tmp);
     *DIRS.lock().unwrap() = Some((system, save));
 }
 pub fn set_buttons(mask: u32) {
@@ -310,5 +314,195 @@ fn run(core: &mut Core, ring: &Ring, commands: &mpsc::Receiver<Command>) {
         }
         ring.push(&samples);
         crate::video::present(&core.pixels, core.width, core.height);
+    }
+}
+
+/// What a netplay session is doing, for the screen: `state|text` with state 0 = none,
+/// 1 = setting up, 2 = playing, 3 = failed.
+static NET_STATUS: Mutex<String> = Mutex::new(String::new());
+
+pub fn net_status() -> String {
+    NET_STATUS.lock().unwrap().clone()
+}
+
+fn set_net_status(state: u8, text: impl AsRef<str>) {
+    *NET_STATUS.lock().unwrap() = format!("{state}|{}", text.as_ref());
+}
+
+/// Start a netplay session as `host` or `guest`. A host returns its invitation code, a guest
+/// pastes the host's. The guest needs no Kickstart or disk: the host sends its whole machine.
+#[allow(clippy::too_many_arguments)]
+pub fn netplay_start(
+    role: &str,
+    code: &str,
+    model: &str,
+    video: &str,
+    content: Option<PathBuf>,
+    options: &str,
+    delay: u8,
+    rollback: u8,
+    relay_only: bool,
+) -> Result<String> {
+    use copperline::netplay::{internet, ConnectionOptions, Session};
+    stop();
+    let (system, save) = DIRS
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| anyhow!("init was not called"))?;
+    let host = role == "host";
+    let (mut config, protected, net, invitation) = if host {
+        let kickstart = {
+            let lower = model.to_ascii_lowercase();
+            system.join(format!("kickstart-{lower}.rom")).is_file()
+                || system.join("kickstart.rom").is_file()
+        };
+        let mut config = configuration(model, video, kickstart, &system)?;
+        let protected = apply_options(&mut config, options)?;
+        let net = internet::Options::host(delay, rollback, 2, "", relay_only, 0)?;
+        let invitation = net.invitation.encode()?;
+        (config, protected, net, invitation)
+    } else {
+        video_options(options);
+        RUN_AHEAD.store(0, Ordering::Relaxed);
+        let config = copperline::netplay::guest_config(&copperline::config::RawConfig::default())?;
+        (
+            config,
+            true,
+            internet::Options::join(code, relay_only)?,
+            String::new(),
+        )
+    };
+    // Both sides play with joysticks, on the interpreter and the deterministic clock.
+    config.port_devices = [
+        copperline::bus::PortDevice::Joystick,
+        copperline::bus::PortDevice::Joystick,
+    ];
+    config.cpu_jit = false;
+    copperline::netplay::prepare_config(&mut config)?;
+    let (stop_tx, stop_rx) = mpsc::channel::<Command>();
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+    set_net_status(1, "Verbindung wird aufgebaut ...");
+    let join = std::thread::Builder::new()
+        .name("copperline-emu".into())
+        .spawn(move || {
+            let mut core = match Core::load_with_system(
+                &config,
+                content.as_deref().filter(|_| host),
+                save,
+                protected,
+                &system,
+                true,
+            ) {
+                Ok(core) => core,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("{e:#}")));
+                    return;
+                }
+            };
+            let mut session = match Session::new(
+                ConnectionOptions::Internet(Box::new(net)),
+                &mut core.emu,
+                &config,
+            ) {
+                Ok(session) => session,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("{e:#}")));
+                    return;
+                }
+            };
+            let ring = Ring::default();
+            let _output = match Output::start(ring.clone()) {
+                Ok(o) => Some(o),
+                Err(e) => {
+                    log::warn!("no audio: {e:#}");
+                    None
+                }
+            };
+            let _ = ready_tx.send(Ok(()));
+            run_netplay(&mut core, &mut session, &ring, &stop_rx);
+        })?;
+    match ready_rx.recv() {
+        Ok(Ok(())) => {
+            *RUNNING.lock().unwrap() = Some((stop_tx, join));
+            Ok(invitation)
+        }
+        Ok(Err(e)) => {
+            let _ = join.join();
+            set_net_status(3, &e);
+            Err(anyhow!(e))
+        }
+        Err(_) => Err(anyhow!("the emulation thread ended at once")),
+    }
+}
+
+fn run_netplay(
+    core: &mut Core,
+    session: &mut copperline::netplay::Session,
+    ring: &Ring,
+    commands: &mpsc::Receiver<Command>,
+) {
+    let mut local = copperline::netplay::LocalInput::default();
+    let mut last_text = String::new();
+    let mut last_report = std::time::Instant::now();
+    loop {
+        match commands.try_recv() {
+            Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected) => {
+                set_net_status(0, "");
+                return;
+            }
+            Ok(Command::Insert(_)) | Err(mpsc::TryRecvError::Empty) => {}
+        }
+        let sound_frames = core.av_info().timing.sample_rate / core.av_info().timing.fps;
+        let room = !PAUSED.load(Ordering::Relaxed)
+            && (ring.fill() as f64) <= TARGET_FRAMES as f64 - sound_frames * 0.5 + sound_frames;
+        // Libretro ids to the wire order: up, down, left, right, fire, second button.
+        let pad = BUTTONS.load(Ordering::Relaxed);
+        let mut buttons = 0u16;
+        for (bit, id) in [4, 5, 6, 7, 0, 8].into_iter().enumerate() {
+            buttons |= u16::from(pad >> id & 1 != 0) << bit;
+        }
+        local.held.buttons = buttons;
+        for (code, key) in KEYS.iter().enumerate() {
+            if let Some(raw) = copperline_libretro::input::raw_key(code as u32) {
+                if raw < 128 {
+                    local.held.set_key(raw, key.load(Ordering::Relaxed));
+                }
+            }
+        }
+        match session.step_local(&mut core.emu, &mut local, room) {
+            Ok(true) => {
+                core.render();
+                let samples = std::mem::take(&mut *core.audio.borrow_mut());
+                ring.push(&samples);
+                crate::video::present(&core.pixels, core.width, core.height);
+            }
+            Ok(false) => std::thread::sleep(Duration::from_micros(400)),
+            Err(e) => {
+                log::error!("netplay stopped: {e:#}");
+                set_net_status(3, format!("{e:#}"));
+                return;
+            }
+        }
+        if let Some(progress) = session.take_progress() {
+            last_text = progress;
+        }
+        if last_report.elapsed() >= Duration::from_millis(500) {
+            last_report = std::time::Instant::now();
+            let status = session.status();
+            if status.connected {
+                set_net_status(
+                    2,
+                    format!(
+                        "Verbunden ({}) - Bild {}, Rollbacks {}",
+                        session.route(),
+                        status.frame,
+                        status.rollbacks
+                    ),
+                );
+            } else {
+                set_net_status(1, &last_text);
+            }
+        }
     }
 }

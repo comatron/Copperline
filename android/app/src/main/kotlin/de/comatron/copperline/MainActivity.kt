@@ -1,5 +1,8 @@
 package de.comatron.copperline
 
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -7,6 +10,10 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.widget.EditText
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.InputDevice
@@ -58,6 +65,11 @@ class MainActivity : ComponentActivity() {
     private var fireMask = 0
     /** No Kickstart ROM yet: the monitor shows the "insert Kickstart" screen. */
     private var waitingKick = false
+
+    /** A netplay session is on; its status line sits at the top of the screen. */
+    private var netplayOn = false
+    private lateinit var netStatus: TextView
+    private val netHandler = Handler(Looper.getMainLooper())
     private var lastW = 0
     private var lastH = 0
 
@@ -212,12 +224,20 @@ class MainActivity : ComponentActivity() {
             { applyLook() },
         )
         settingsView.visibility = View.GONE
+        netStatus = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x99000000.toInt())
+            textSize = 12f
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            visibility = View.GONE
+        }
 
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             for (v in listOf(surface, touchLayer, keyFull, dpad, fire, overflow, settingsView)) {
                 addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             }
+            addView(netStatus, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))
             addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
                 if (r - l != lastW || b - t != lastH) {
                     lastW = r - l
@@ -388,6 +408,7 @@ class MainActivity : ComponentActivity() {
             addView(circle("⌨") { keyboardOn = !keyboardOn; if (lastW > 0) relayout(lastW, lastH) else applyVisibility(); fold() })
             addView(circle("💾") { fold(); pickDisk.launch(arrayOf("*/*")) })
             addView(circle("🎮") { touchOn = !touchOn; applyVisibility(); fold() })
+            addView(circle("🌐") { fold(); netplayMenu() })
             addView(circle("⚙") { fold(); openSettings() })
         }
         return LinearLayout(this).apply {
@@ -567,6 +588,105 @@ class MainActivity : ComponentActivity() {
         contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { input.copyTo(it) }
         }
+    }
+
+
+    // ---- Netplay -------------------------------------------------------------------------
+
+    private fun netplayMenu() {
+        val items = if (netplayOn) arrayOf("Netplay beenden") else arrayOf("Neue Einladung (Host)", "Einladung einfügen (Gast)")
+        AlertDialog.Builder(this).setTitle("Netplay").setItems(items) { _, which ->
+            when {
+                netplayOn -> stopNetplay()
+                which == 0 -> startNetplay(true, "")
+                else -> askInvitation()
+            }
+        }.show()
+    }
+
+    private fun askInvitation() {
+        val box = EditText(this).apply {
+            hint = "Code des Hosts"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            clipText()?.let { setText(it) }
+        }
+        AlertDialog.Builder(this).setTitle("Einladung einfügen").setView(box)
+            .setPositiveButton("Beitreten") { _, _ -> startNetplay(false, box.text.toString().trim()) }
+            .setNeutralButton("Einfügen") { _, _ -> askInvitation() }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun clipText(): String? {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        return clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun startNetplay(host: Boolean, code: String) {
+        if (host && !hasKickstart()) {
+            toast("Als Host brauchst du ein Kickstart-ROM. Als Gast nicht: der Host schickt sie.")
+            return
+        }
+        if (!host && code.isEmpty()) {
+            toast("Kein Code eingefügt")
+            return
+        }
+        Native.stop()
+        val answer = Native.netplayStart(
+            if (host) "host" else "guest", code, setting("model"), setting("video"), disk,
+            machineOptions(), 2, 8, false,
+        )
+        if (answer.startsWith("!")) {
+            toast(answer.drop(1))
+            start()
+            return
+        }
+        netplayOn = true
+        running = true
+        waitingKick = false
+        settingsView.visibility = View.GONE
+        if (lastW > 0) relayout(lastW, lastH)
+        Native.pause(false)
+        hideBars()
+        applyVisibility()
+        netStatus.visibility = View.VISIBLE
+        netStatus.text = "Netzwerkspiel startet ..."
+        pollNetplay()
+        if (host) showInvitation(answer)
+    }
+
+    private fun showInvitation(code: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Copperline-Einladung", code))
+        AlertDialog.Builder(this).setTitle("Einladung (kopiert)")
+            .setMessage("Der Code liegt in der Zwischenablage. Schick ihn deinem Mitspieler. Das Spiel startet, sobald er beigetreten ist.\n\n$code")
+            .setPositiveButton("Nochmal kopieren") { _, _ ->
+                clipboard.setPrimaryClip(ClipData.newPlainText("Copperline-Einladung", code))
+            }
+            .setNegativeButton("Schließen", null).show()
+    }
+
+    private fun pollNetplay() {
+        if (!netplayOn) return
+        val parts = Native.netplayStatus().split("|", limit = 2)
+        val state = parts[0].toIntOrNull() ?: 0
+        val text = parts.getOrElse(1) { "" }
+        if (state == 3) {
+            toast("Netplay beendet: $text")
+            stopNetplay()
+            return
+        }
+        netStatus.text = text
+        netHandler.postDelayed({ pollNetplay() }, 500)
+    }
+
+    private fun stopNetplay() {
+        netplayOn = false
+        netStatus.visibility = View.GONE
+        Native.stop()
+        running = false
+        start()
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()

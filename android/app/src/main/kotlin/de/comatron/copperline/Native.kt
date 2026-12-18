@@ -16,6 +16,14 @@ object Native {
     external fun setLook(options: String)
     external fun idle(image: String, options: String): String?
     external fun insertDisk(path: String): String?
+    /** Netplay as "host" or "guest": the host's invitation code, or "!" and the error text. */
+    external fun netplayStart(
+        role: String, code: String, model: String, video: String, content: String?,
+        options: String, delay: Int, rollback: Int, relayOnly: Boolean,
+    ): String
+
+    /** "state|text": 0 none, 1 setting up, 2 playing, 3 failed. */
+    external fun netplayStatus(): String
     external fun stop()
     external fun pause(paused: Boolean)
     external fun setSurface(surface: android.view.Surface?)

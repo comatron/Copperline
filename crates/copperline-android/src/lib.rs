@@ -212,3 +212,58 @@ pub extern "system" fn Java_de_comatron_copperline_Native_setLook(
     let options = text(&mut env, &options).unwrap_or_default();
     runner::video_options(&options);
 }
+
+/// `Native.netplayStart(role, code, model, video, content, options, delay, rollback, relayOnly)`:
+/// "host" or "guest". Returns `!error`, else the host's invitation code (empty for a guest).
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_netplayStart(
+    mut env: JNIEnv,
+    _class: JClass,
+    role: JString,
+    code: JString,
+    model: JString,
+    video: JString,
+    content: JString,
+    options: JString,
+    delay: jint,
+    rollback: jint,
+    relay_only: jboolean,
+) -> jstring {
+    let answer = (|| {
+        let role = text(&mut env, &role).unwrap_or_default();
+        let code = text(&mut env, &code).unwrap_or_default();
+        let model = text(&mut env, &model).unwrap_or_default();
+        let video = text(&mut env, &video).unwrap_or_default();
+        let content = text(&mut env, &content).map(std::path::PathBuf::from);
+        let options = text(&mut env, &options).unwrap_or_default();
+        runner::netplay_start(
+            &role,
+            &code,
+            &model,
+            &video,
+            content,
+            &options,
+            delay as u8,
+            rollback as u8,
+            relay_only != 0,
+        )
+    })();
+    let out = match answer {
+        Ok(code) => code,
+        Err(e) => format!("!{e:#}"),
+    };
+    env.new_string(out)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// `Native.netplayStatus()`: `state|text`, see `runner::net_status`.
+#[no_mangle]
+pub extern "system" fn Java_de_comatron_copperline_Native_netplayStatus(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    env.new_string(runner::net_status())
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
