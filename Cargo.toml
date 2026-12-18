@@ -82,7 +82,7 @@ default = [
 # features a phone needs and none of the desktop frontend, ASIO, ZORRO WASM
 # boards, networking or serial hardware. The Android app is a separate
 # frontend crate on top of this.
-android-core = ["midi", "cpu-jit", "mhi", "cd-mp3", "coppersynth", "mt32"]
+android-core = ["midi", "cpu-jit", "mhi", "cd-mp3", "coppersynth", "mt32", "netplay-internet"]
 # Native NAT traversal and encrypted relay fallback. The portable/WASM core
 # keeps using its frontend-provided transport.
 netplay-internet = ["dep:iroh", "dep:tokio", "dep:base64"]
